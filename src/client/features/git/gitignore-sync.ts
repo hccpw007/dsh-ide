@@ -13,7 +13,7 @@ import { apiGet } from '../../../common/api'
 import { forceStage } from './api'
 
 /** 一行字面路径规则。 */
-export interface SimpleRule {
+interface SimpleRule {
   /** 规则路径，相对仓库根，已去掉锚定用的前导 `/` 与目录用的尾 `/`。 */
   path: string
   /** 规则是否只匹配目录。 */
@@ -38,7 +38,7 @@ function hasGlob(rule: string): boolean {
  * @param text .gitignore 内容
  * @returns 字面路径规则
  */
-export function parseSimpleRules(text: string): SimpleRule[] {
+function parseSimpleRules(text: string): SimpleRule[] {
   const rules: SimpleRule[] = []
 
   for (const line of text.split('\n')) {

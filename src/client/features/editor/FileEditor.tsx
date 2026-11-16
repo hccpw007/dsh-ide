@@ -15,6 +15,7 @@ import { LazyChunkError, loadLazyChunk } from '../../lazy/loader'
 import type { MarkdownKernelModule } from '../../lazy/markdown-api'
 import type { FeatureViewProps } from '../../shell/contract'
 import { editorDocumentStore, type EditorDocument } from '../../shell/editor-document-store'
+import { restoreTrackingAfterGitignoreEdit } from '../git/gitignore-sync'
 
 /** 大文件阈值：超过即降级为只读预览，避免把整份文件塞进编辑器并拖慢页面。 */
 const LARGE_FILE_BYTES = 2 * 1024 * 1024
@@ -46,6 +47,38 @@ interface EditorChunk {
     onSave(): void
     onScroll(topLine: number): void
   }): Promise<EditorKernel>
+}
+
+/**
+ * 编辑器对应的 .gitignore 路径。
+ *
+ * 只认工作区根下的这一份：Git 也支持子目录里再放 .gitignore，但那层规则的作用域是
+ * 子目录，与这里「按仓库根相对路径校正索引」的做法不同，留给后续需要时再扩展。
+ */
+const GITIGNORE_PATH = '.gitignore'
+
+/**
+ * .gitignore 保存成功后把不再被忽略的路径放回索引。
+ *
+ * 用户手工删掉规则时索引不会自己跟着变，文件会停在未跟踪状态——看上去就像删除规则
+ * 没生效。这里按「保存前磁盘内容 → 刚写入的内容」的差异恢复跟踪；不是 .gitignore
+ * 就直接返回，不产生任何请求。
+ * @param root 工作区根
+ * @param path 刚保存的路径
+ * @param previous 保存前的磁盘内容
+ * @param next 刚写入的内容
+ * @returns 索引是否被改动
+ */
+async function syncGitignoreIndex(
+  root: string,
+  path: string,
+  previous: string,
+  next: string,
+): Promise<boolean> {
+  // 只认工作区根下的那一份：子目录里的 .gitignore 作用域是子目录，规则路径语义不同
+  if (path !== GITIGNORE_PATH || previous === next) return false
+
+  return restoreTrackingAfterGitignoreEdit(root, previous, next)
 }
 
 /** 编辑器状态机。 */
@@ -262,6 +295,10 @@ export function FileEditor({
 
         services.invalidate(path)
         services.refreshGitStatus()
+
+        // .gitignore 改了规则就要同步索引：删掉规则却仍是未跟踪，看上去像没生效。
+        // 索引真的被改动过时再补一次状态刷新，让项目树立刻按新的跟踪状态着色
+        if (await syncGitignoreIndex(services.root, path, current.savedText, text)) services.refreshGitStatus()
 
         return
       }
@@ -527,6 +564,9 @@ export function FileEditor({
         conflict: null,
       })
       services.invalidate(path)
+
+      // 覆盖写盘同样是 .gitignore 的一次改动，删掉的规则要同步到索引
+      if (await syncGitignoreIndex(services.root, path, current.savedText, text)) services.refreshGitStatus()
 
       return
     }

@@ -374,6 +374,26 @@ export function unstage(cwd: string, paths: string[]): Promise<ApiResult<GitRunO
   return callWrite('unstage', cwd, { paths })
 }
 
+/**
+ * 把路径从索引里摘除，工作区文件保留。
+ *
+ * 「加入 .gitignore」要用它让规则真正生效：.gitignore 只管未跟踪路径，已经进过索引的
+ * 文件不摘除就继续被跟踪，看上去规则没起作用。
+ */
+export function removeFromIndex(cwd: string, paths: string[]): Promise<ApiResult<GitRunOutput>> {
+  return callWrite('rmCached', cwd, { paths })
+}
+
+/**
+ * 强制暂存路径，忽略 .gitignore 规则。
+ *
+ * 取消忽略时用：规则可能还没从 .gitignore 里删干净（或用户手工留着），普通 `add`
+ * 会直接跳过被忽略的路径，索引就永远恢复不了。
+ */
+export function forceStage(cwd: string, paths: string[]): Promise<ApiResult<GitRunOutput>> {
+  return callWrite('forceStage', cwd, { paths })
+}
+
 /** 丢弃改动。 */
 export function discard(cwd: string, paths: string[], untracked: boolean): Promise<ApiResult<GitRunOutput>> {
   return callWrite('discard', cwd, { paths, untracked: String(untracked) })

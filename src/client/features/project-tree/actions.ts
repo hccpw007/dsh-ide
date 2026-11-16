@@ -6,10 +6,10 @@
  * 打开差异走编辑器标签。与树的遍历逻辑分开，是为了让「菜单项 → 宿主调用」
  * 这条链能独立阅读与修改。
  */
-import { apiGet, apiPost } from '../../../common/api'
+import { apiGet, apiPost, type ApiResult } from '../../../common/api'
 import type { Translate } from '../../../types/plugin'
 import type { IdeServices } from '../../shell/contract'
-import { stage } from '../git/api'
+import { forceStage, removeFromIndex, stage } from '../git/api'
 
 import type { MenuAction } from './context-menu'
 import { parentPathOf } from './data'
@@ -92,10 +92,15 @@ async function copyToClipboard(text: string, context: ActionContext): Promise<vo
 }
 
 /**
- * 把目标写入 .gitignore。
+ * 把目标写进 .gitignore，或把它从规则里撤掉，并让结果立刻在 Git 里生效。
  *
- * 已被忽略的目标改成追加 `!path`（取消忽略），对应菜单里的「(unignore)」文案。
- * 路径以 `/` 开头锚定到仓库根，避免同名规则误伤深层目录。
+ * 加入忽略时写 `/{path}`（目录写 `/{path}/`），锚定到仓库根，避免同名规则误伤深层
+ * 目录。取消忽略时把与该目标对应的规则行删掉——只追加 `!path` 会留下前后矛盾的两行，
+ * 而且反包含对「父目录已被忽略」的目标并不生效，删掉才是真正的取消。
+ *
+ * 只改规则是不够的：.gitignore 只作用于未被跟踪的路径。已进过索引的目标即使有了规则
+ * 也照旧被 git 跟踪（状态不变、也不会变灰），因此这里同步调整索引——加入忽略把目标
+ * 从索引摘除，取消忽略把目标重新纳入索引。
  * @param path 目标相对路径
  * @param directory 目标是否目录
  * @param context 动作上下文
@@ -103,7 +108,6 @@ async function copyToClipboard(text: string, context: ActionContext): Promise<vo
 async function toggleGitignore(path: string, directory: boolean, context: ActionContext): Promise<void> {
   const { root, services, t, ignored } = context
   const entry = directory ? `/${path}/` : `/${path}`
-  const line = ignored ? `!${entry}` : entry
 
   const current = await apiGet<{ text: string; version: string }>('/fs/read', { root, path: GITIGNORE_PATH })
 
@@ -115,21 +119,53 @@ async function toggleGitignore(path: string, directory: boolean, context: Action
   }
 
   const text = current.ok ? current.value.text : ''
+  const lines = text.split('\n')
+  /** 与目标对应的规则行（加入时是忽略行，取消时是它的反包含行）。 */
+  const targetLine = ignored ? `!${entry}` : entry
 
-  if (text.split('\n').some((existing) => existing.trim() === line)) {
+  if (ignored) {
+    // 取消忽略：删掉该目标的所有规则行，包括反包含行与不带前导 `/` 的等价写法
+    const removable = new Set([entry, `!${entry}`, entry.replace(/^\//u, ''), `!${entry.replace(/^\//u, '')}`])
+    const remaining = lines.filter((line) => !removable.has(line.trim()))
+
+    // 目标本来就没有对应规则（例如被更宽的规则忽略）：没什么可删，直接恢复跟踪
+    if (remaining.length !== lines.length) {
+      const written = await writeGitignore(root, current.ok ? current.value.version : '', remaining.join('\n'))
+
+      if (!written.ok) {
+        services.toast('error', written.error.message)
+
+        return
+      }
+    }
+
+    const staged = await forceStage(root, [path])
+
+    services.refreshGitStatus()
+    services.invalidate()
+
+    if (!staged.ok) {
+      services.toast('error', `${t('gitignoreIndexFailed')}：${staged.error.message}`)
+
+      return
+    }
+
+    services.toast('success', t('gitignoreUnignored'))
+
+    return
+  }
+
+  if (lines.some((existing) => existing.trim() === targetLine)) {
     services.toast('info', t('gitignoreExists'))
 
     return
   }
 
-  const next = text === '' || text.endsWith('\n') ? `${text}${line}\n` : `${text}\n${line}\n`
-  const written = await apiPost('/fs/write', {
+  const written = await writeGitignore(
     root,
-    path: GITIGNORE_PATH,
-    text: next,
-    // 文件刚读过就带上版本，期间被外部改写时宿主会拒绝写入而不是覆盖
-    expectedVersion: current.ok ? current.value.version : '',
-  })
+    current.ok ? current.value.version : '',
+    text === '' || text.endsWith('\n') ? `${text}${targetLine}` : `${text}\n${targetLine}`,
+  )
 
   if (!written.ok) {
     services.toast('error', written.error.message)
@@ -137,9 +173,38 @@ async function toggleGitignore(path: string, directory: boolean, context: Action
     return
   }
 
+  const removed = await removeFromIndex(root, [path])
+
   services.refreshGitStatus()
   services.invalidate()
-  services.toast('success', t(ignored ? 'gitignoreUnignored' : 'gitignoreAdded'))
+
+  if (!removed.ok) {
+    services.toast('error', `${t('gitignoreIndexFailed')}：${removed.error.message}`)
+
+    return
+  }
+
+  // 已跟踪过的目录会留下待提交的删除记录，提示用户提交后才真正停止跟踪
+  services.toast('success', t('gitignoreAdded'))
+}
+
+/**
+ * 写回 .gitignore。
+ * @param root 工作区根
+ * @param expectedVersion 读取时拿到的版本；空串表示文件当时还不存在
+ * @param body 新内容（不含末尾换行）
+ * @returns 写入结果
+ */
+async function writeGitignore(
+  root: string,
+  expectedVersion: string,
+  body: string,
+): Promise<ApiResult<{ version: string }>> {
+  // 统一补一个末尾换行：git 与编辑器都以「行」为单位读写，缺换行的最后一行容易在
+  // 后续追加时被拼到同一行上
+  const text = body === '' ? '' : `${body.replace(/\n+$/u, '')}\n`
+
+  return apiPost<{ version: string }>('/fs/write', { root, path: GITIGNORE_PATH, text, expectedVersion })
 }
 
 /**

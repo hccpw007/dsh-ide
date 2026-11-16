@@ -2138,9 +2138,29 @@ var WRITE_METHODS = {
   async stage(repo, body) {
     return run(repo, ["add", "--", ...readPaths(body)]);
   },
+  /**
+   * 强制暂存路径，绕过 .gitignore。
+   *
+   * 「取消忽略」要恢复跟踪，而目标路径此刻多半仍命中 .gitignore 的规则（规则由用户
+   * 手工删改，或删除后还有更宽的规则覆盖它），普通 `add` 会静默跳过整条路径。
+   */
+  async forceStage(repo, body) {
+    return run(repo, ["add", "-f", "--", ...readPaths(body)]);
+  },
   /** 取消暂存。 */
   async unstage(repo, body) {
     return run(repo, ["reset", "HEAD", "--", ...readPaths(body)]);
+  },
+  /**
+   * 把路径从索引与后续跟踪中摘除，工作区文件保留。
+   *
+   * 「加入 .gitignore」必须配这一步：.gitignore 只对未跟踪路径生效，已进入索引的
+   * 文件继续被 git 当作跟踪项，状态照旧、也不会变灰。摘除后工作区文件还在，因此不会
+   * 被连带删除。`--ignore-unmatch` 让本来就没跟踪过的路径不算失败——目标常常是
+   * 整个目录，其中一部分可能从未提交过。
+   */
+  async rmCached(repo, body) {
+    return run(repo, ["rm", "-r", "--cached", "--ignore-unmatch", "--", ...readPaths(body)]);
   },
   /** 丢弃工作区改动；未跟踪文件走 clean。 */
   async discard(repo, body) {

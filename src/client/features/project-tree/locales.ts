@@ -120,11 +120,13 @@ export const locales: LocaleDictionaries = {
     // 工具窗口空白处右键菜单：打开 IDE 设置
     'menu.panelSettings': '设置…',
     // .gitignore 写入成功提示
-    gitignoreAdded: '已加入 .gitignore',
+    gitignoreAdded: '已加入 .gitignore，提交后停止跟踪',
     // 取消忽略规则写入成功提示
-    gitignoreUnignored: '已取消忽略',
+    gitignoreUnignored: '已取消忽略，提交后恢复跟踪',
     // 相同规则已存在时的提示
     gitignoreExists: '该条目已存在于 .gitignore',
+    // 规则写入成功但索引联动失败时的提示前缀，后面接 Git 的原始错误
+    gitignoreIndexFailed: '索引未能同步，请手动处理跟踪状态',
   },
   en: {
     title: 'Project',
@@ -215,10 +217,12 @@ export const locales: LocaleDictionaries = {
     // 工具窗口空白处右键菜单：打开 IDE 设置
     'menu.panelSettings': 'Settings…',
     // .gitignore 写入成功提示
-    gitignoreAdded: 'Added to .gitignore',
+    gitignoreAdded: 'Added to .gitignore, tracking stops after commit',
     // 取消忽略规则写入成功提示
-    gitignoreUnignored: 'Unignored',
+    gitignoreUnignored: 'Unignored, tracking resumes after commit',
     // 相同规则已存在时的提示
     gitignoreExists: 'Entry already in .gitignore',
+    // 规则写入成功但索引联动失败时的提示前缀，后面接 Git 的原始错误
+    gitignoreIndexFailed: 'The index was not updated, please fix the tracking state manually',
   },
 }

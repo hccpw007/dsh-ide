@@ -29,14 +29,12 @@ const MAX_RENDER_CHARS = 128 * 1024
 
 /** 输出区 props。 */
 export interface RunOutputProps {
-  /** 当前实例；没有时显示空态。 */
+  /** 当前实例；没有时输出区保持空白。 */
   process: RunProcess | undefined
   /** 输出文本。 */
   output: string
   /** 是否还有运行中的实例。 */
   running: boolean
-  /** 空态文案。 */
-  emptyLabel: string
   /** 滚动到底。 */
   onScrollToEnd(): void
   /** 输出区滚动；父组件据此判断是否继续跟随到底部。 */
@@ -103,33 +101,30 @@ export function RunOutput(props: RunOutputProps): React.ReactElement {
         onScroll={props.onScroll}
         className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all px-2 py-1 font-mono text-[12px] leading-[1.5] text-primary"
       >
-        {/* 执行的命令：作为输出首行回显，不占工具条；随输出一起滚动，与终端观感一致 */}
-        {props.process !== undefined && (
+        {/* 执行的命令：启动后作为首行回显，不占工具条；随输出一起滚动，与终端观感一致。
+            未启动（无实例，或实例已退出且没产出任何输出）时整块留空，不显示命令与占位文案 */}
+        {props.process !== undefined && (props.running || props.output !== '') && (
           <span className="block text-secondary" title={props.process.command}>
             {props.process.command}
           </span>
         )}
 
-        {runs.length === 0 ? (
-          <span className="text-secondary">{props.emptyLabel}</span>
-        ) : (
-          runs.map((run, index) => (
-            <span
-              // 片段顺序稳定，用下标做 key 足够
-              key={index}
-              style={{
-                // ANSI 色名取自终端色板变量，深浅主题各一套
-                // color 已经是可用的 CSS 值：基本色是主题变量引用，256 色/真彩是具体颜色
-                color: run.color,
-                fontWeight: run.bold === true ? 600 : undefined,
-                opacity: run.dim === true ? 0.7 : undefined,
-                textDecoration: run.underline === true ? 'underline' : undefined,
-              }}
-            >
-              {run.text}
-            </span>
-          ))
-        )}
+        {runs.map((run, index) => (
+          <span
+            // 片段顺序稳定，用下标做 key 足够
+            key={index}
+            style={{
+              // ANSI 色名取自终端色板变量，深浅主题各一套
+              // color 已经是可用的 CSS 值：基本色是主题变量引用，256 色/真彩是具体颜色
+              color: run.color,
+              fontWeight: run.bold === true ? 600 : undefined,
+              opacity: run.dim === true ? 0.7 : undefined,
+              textDecoration: run.underline === true ? 'underline' : undefined,
+            }}
+          >
+            {run.text}
+          </span>
+        ))}
       </pre>
     </div>
   )

@@ -604,7 +604,6 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
           process={activeProcess}
           output={output}
           running={activeProcess?.state === 'running'}
-          emptyLabel={t('noOutput')}
           onScroll={handleOutputScroll}
           onScrollToEnd={() => {
             const element = outputRef.current

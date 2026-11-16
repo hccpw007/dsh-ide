@@ -29,8 +29,6 @@ export const locales: LocaleDictionaries = {
     edit: '编辑',
     // 删除按钮
     delete: '删除',
-    // 没有输出
-    noOutput: '（没有输出）',
     // 配置名占位
     namePlaceholder: '配置名称，如 dev',
     // 命令占位
@@ -54,7 +52,6 @@ export const locales: LocaleDictionaries = {
     start: 'Start',
     edit: 'Edit',
     delete: 'Delete',
-    noOutput: '(no output)',
     namePlaceholder: 'Configuration name, e.g. dev',
     commandPlaceholder: 'Command, e.g. pnpm dev',
     cancel: 'Cancel',

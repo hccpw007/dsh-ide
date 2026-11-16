@@ -21,6 +21,18 @@ export interface GitChange {
   originalPath?: string
 }
 
+/** 当前分支的跟踪目标与偏离数量。 */
+export interface GitUpstreamTrack {
+  /** 上游短名，形如 `origin/main`；没有配置上游时为空串。 */
+  upstream: string
+  /** 领先上游的提交数。 */
+  ahead: number
+  /** 落后上游的提交数。 */
+  behind: number
+  /** 上游分支已被删除。 */
+  gone: boolean
+}
+
 /** 仓库状态。 */
 export interface GitStatus {
   /** 当前分支名；游离 HEAD 时为空串或 `HEAD`。 */
@@ -35,6 +47,13 @@ export interface GitStatus {
   untracked: GitChange[]
   /** 冲突。 */
   conflicted: GitChange[]
+  /**
+   * 上游分支与领先/落后数量。
+   *
+   * 判断「远端是否多了提交」只能靠它：只比对变更列表时，外部 `git fetch` 之后
+   * 工作区一个字节都没变，同步箭头会永远停在 fetch 之前的结论上。
+   */
+  upstream?: GitUpstreamTrack
 }
 
 /** 提交条目。 */

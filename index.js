@@ -1595,12 +1595,30 @@ function readPaths(body) {
 function isConflict(indexStatus, worktreeStatus) {
   return indexStatus === "U" || worktreeStatus === "U" || indexStatus === "A" && worktreeStatus === "A" || indexStatus === "D" && worktreeStatus === "D";
 }
+function parseStatusBranch(line) {
+  if (!line.startsWith("## ")) return null;
+  const rest = line.slice(3);
+  const [names = "", ...trackParts] = rest.split(" [");
+  const track = trackParts.length === 0 ? "" : trackParts[0].replace(/\]$/u, "");
+  const triple = names.split("...");
+  return {
+    upstream: triple.length > 1 ? triple[1] ?? "" : "",
+    ahead: readTrack(track, "ahead"),
+    behind: readTrack(track, "behind"),
+    gone: track.includes("gone")
+  };
+}
 function parseStatus(text) {
   const parts = text.split("\0");
   const result = { staged: [], unstaged: [], untracked: [], conflicted: [] };
   for (let index = 0; index < parts.length; index += 1) {
     const record = parts[index];
     if (record === void 0 || record.length < 4) continue;
+    if (record.startsWith("## ")) {
+      const upstream = parseStatusBranch(record);
+      if (upstream !== null) result.upstream = upstream;
+      continue;
+    }
     const indexStatus = record[0] ?? " ";
     const worktreeStatus = record[1] ?? " ";
     const path8 = record.slice(3);
@@ -1740,15 +1758,19 @@ var READ_METHODS = {
         allowFailure: true
       })
     ]);
-    const statusResult = await execGit(repo, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]).catch(
-      async (error) => {
-        if (error instanceof GitError && error.code === "GIT_OUTPUT_TOO_LARGE") {
-          console.error("[dsh-ide] \u672A\u8DDF\u8E2A\u6587\u4EF6\u8FC7\u591A\uFF0C\u9000\u56DE\u6309\u76EE\u5F55\u6298\u53E0:", repo);
-          return execGit(repo, ["status", "--porcelain=v1", "-z", "--untracked-files=normal"]);
-        }
-        throw error;
+    const statusResult = await execGit(repo, [
+      "status",
+      "--porcelain=v1",
+      "-z",
+      "--branch",
+      "--untracked-files=all"
+    ]).catch(async (error) => {
+      if (error instanceof GitError && error.code === "GIT_OUTPUT_TOO_LARGE") {
+        console.error("[dsh-ide] \u672A\u8DDF\u8E2A\u6587\u4EF6\u8FC7\u591A\uFF0C\u9000\u56DE\u6309\u76EE\u5F55\u6298\u53E0:", repo);
+        return execGit(repo, ["status", "--porcelain=v1", "-z", "--branch", "--untracked-files=normal"]);
       }
-    );
+      throw error;
+    });
     const branch = branchResult.code === 0 ? branchResult.stdout.trim() : "";
     return {
       branch,

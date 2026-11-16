@@ -8,6 +8,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import { cn } from '../../../common/cn'
+import { subscribeGitActivity } from '../../../common/git-activity'
 import type { Translate } from '../../../types/plugin'
 import { readRefs } from '../../features/git/api'
 import { BranchPopup } from '../../features/git/BranchPopup'
@@ -54,37 +55,43 @@ export function BranchControl({
   /** 提交/推送对话框；null 表示都没打开。 */
   const [dialog, setDialog] = useState<GitDialogKind | null>(null)
 
-  /** 读取当前分支名、它相对上游的领先/落后数量与工作区是否有待提交改动；不是仓库时留空，工具栏照常显示。 */
-  const loadBranch = useCallback(async (): Promise<void> => {
-    if (root === '') {
-      setBranch('')
-      setAhead(0)
-      setBehind(0)
-      setPendingCommit(false)
+  /**
+   * 读取当前分支名、它相对上游的领先/落后数量与工作区是否有待提交改动；不是仓库时留空，工具栏照常显示。
+   * @param silent 后台重读：不切换更新按钮的「刷新中」文案，避免每轮轮询都闪一次
+   */
+  const loadBranch = useCallback(
+    async (silent = false): Promise<void> => {
+      if (root === '') {
+        setBranch('')
+        setAhead(0)
+        setBehind(0)
+        setPendingCommit(false)
 
-      return
-    }
+        return
+      }
 
-    onBusyChange(true)
+      if (!silent) onBusyChange(true)
 
-    try {
-      // 只读 refs：工作区是否有待提交改动直接复用总线已经拉到的 status 映射，
-      // 不再额外跑一次 `git status`。旧实现每次保存都触发总线广播 → 这里再起
-      // 一个 status 进程，大仓库上打字停顿就明显发热
-      const result = await readRefs(root)
-      setBranch(result.ok ? result.value.head : '')
+      try {
+        // 只读 refs：工作区是否有待提交改动直接复用总线已经拉到的 status 映射，
+        // 不再额外跑一次 `git status`。旧实现每次保存都触发总线广播 → 这里再起
+        // 一个 status 进程，大仓库上打字停顿就明显发热
+        const result = await readRefs(root)
+        setBranch(result.ok ? result.value.head : '')
 
-      // 领先/落后只对当前分支有意义：分支弹窗里的两个箭头据此显示
-      const head = result.ok ? result.value.local.find((item) => item.isHead) : undefined
-      setAhead(head?.ahead ?? 0)
-      setBehind(head?.behind ?? 0)
+        // 领先/落后只对当前分支有意义：分支弹窗里的两个箭头据此显示
+        const head = result.ok ? result.value.local.find((item) => item.isHead) : undefined
+        setAhead(head?.ahead ?? 0)
+        setBehind(head?.behind ?? 0)
 
-      // 读不到 refs 就按无待提交处理，避免 git 服务异常时在分支名后误标 `*`
-      setPendingCommit(result.ok && services.gitStatus().size > 0)
-    } finally {
-      onBusyChange(false)
-    }
-  }, [onBusyChange, root, services])
+        // 读不到 refs 就按无待提交处理，避免 git 服务异常时在分支名后误标 `*`
+        setPendingCommit(result.ok && services.gitStatus().size > 0)
+      } finally {
+        if (!silent) onBusyChange(false)
+      }
+    },
+    [onBusyChange, root, services],
+  )
 
   useEffect(() => {
     void loadBranch()
@@ -104,7 +111,7 @@ export function BranchControl({
 
       reloadTimer.current = window.setTimeout(() => {
         reloadTimer.current = null
-        void loadBranch()
+        void loadBranch(true)
       }, 400)
     }
 
@@ -119,6 +126,11 @@ export function BranchControl({
       }
     }
   }, [loadBranch, services])
+
+  // 引用变化的重读：后台自动 fetch 成功后广播一次，箭头不必等下一轮 status 探测
+  useEffect(() => {
+    return subscribeGitActivity(() => void loadBranch(true))
+  }, [loadBranch])
 
   return (
     <>

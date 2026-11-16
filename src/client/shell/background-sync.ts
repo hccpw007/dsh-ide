@@ -11,6 +11,7 @@
  * 空闲时不该有成本：关掉自动 fetch、工作区不是仓库时，status 探测降到五分钟一次；
  * 连续失败同样退避。页面不可见时整轮跳过。
  */
+import { notifyGitActivity } from '../../common/git-activity'
 import { fetchAll, readStatus, type GitStatus } from '../features/git/api'
 
 import type { IdeServices } from './contract'
@@ -47,16 +48,25 @@ let wasRepository = true
 
 /**
  * 取仓库状态的指纹。
+ *
+ * 必须包含上游偏离数量：远端引用变化（同事推了新提交、外部 `git fetch`）不会
+ * 改动工作区里的任何一个字节，只看变更列表就发现不了，同步箭头会一直停在旧值。
  * @param status 仓库状态
- * @returns 由分支、HEAD 与各类变更拼成的字符串
+ * @returns 由分支、HEAD、上游偏离与各类变更拼成的字符串
  */
 function signatureOf(status: GitStatus): string {
   const join = (changes: GitStatus['staged']): string =>
     changes.map((change) => `${change.indexStatus}${change.worktreeStatus}:${change.path}`).join(',')
 
+  const upstream = status.upstream
+
   return [
     status.branch,
     status.headShort,
+    // 上游名与领先/落后一起参与比较：切上游、远端前进、上游被删都要能触发一次刷新
+    upstream === undefined
+      ? ''
+      : `${upstream.upstream}|${upstream.ahead}|${upstream.behind}|${upstream.gone ? 'gone' : ''}`,
     join(status.staged),
     join(status.unstaged),
     join(status.untracked),
@@ -107,6 +117,12 @@ async function tick(): Promise<void> {
         failures = 0
         // 远端引用变了：分支树、Log 的远程分支都要重新取
         services.invalidate()
+        /*
+         * 分支控件（顶部工具栏、对话页）的 ahead/behind 只由引用决定，工作区状态
+         * 映射里没有这份数据：只发 invalidate 的话它们收不到「引用变了」，蓝色/绿色
+         * 箭头会一直停在 fetch 之前的结论上。这条广播让它们重读一次 refs。
+         */
+        notifyGitActivity()
       } else {
         failures = Math.min(failures + 1, MAX_BACKOFF)
       }

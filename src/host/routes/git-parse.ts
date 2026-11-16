@@ -28,6 +28,25 @@ export interface ParsedStatus {
   untracked: StatusItem[]
   /** 冲突。 */
   conflicted: StatusItem[]
+  /**
+   * 上游分支与领先/落后数量；只在命令带 `--branch` 时才有值。
+   *
+   * 客户端需要它判断「远端是否多了提交」：只比对变更列表时，外部 `git fetch`
+   * 之后一切都没变，界面就收不到任何提示，同步箭头会停在旧结论上。
+   */
+  upstream?: UpstreamTrack
+}
+
+/** 当前分支的跟踪目标与偏离数量。 */
+export interface UpstreamTrack {
+  /** 上游短名，形如 `origin/main`；没有配置上游时为空串。 */
+  upstream: string
+  /** 领先上游的提交数。 */
+  ahead: number
+  /** 落后上游的提交数。 */
+  behind: number
+  /** 上游分支已被删除（`[gone]`）。 */
+  gone: boolean
 }
 
 /** 提交条目。 */
@@ -109,9 +128,37 @@ function isConflict(indexStatus: string, worktreeStatus: string): boolean {
 }
 
 /**
+ * 解析 `## ` 分支头行里的上游信息。
+ *
+ * 格式：`## uat...origin/uat [ahead 2, behind 1]`；无上游时是 `## main`，
+ * 刚建库时是 `## No commits yet on main`，游离 HEAD 是 `## HEAD (no branch)`。
+ * 分支名不在这里返回：`status` 已有 `rev-parse --abbrev-ref HEAD` 的结论，
+ * 两处各算一次会在游离 HEAD 与初始仓库上给出不一致的名字。
+ * @param line 头行
+ * @returns 上游信息；头行无法识别时返回 null
+ */
+function parseStatusBranch(line: string): UpstreamTrack | null {
+  if (!line.startsWith('## ')) return null
+
+  const rest = line.slice(3)
+  // 方括号只在上游可比较时出现：`## main...origin/main [ahead 2]`
+  const [names = '', ...trackParts] = rest.split(' [')
+  const track = trackParts.length === 0 ? '' : trackParts[0].replace(/\]$/u, '')
+  // 三方点只在配置了上游时出现；左侧是本地分支名，右侧是上游短名
+  const triple = names.split('...')
+
+  return {
+    upstream: triple.length > 1 ? (triple[1] ?? '') : '',
+    ahead: readTrack(track, 'ahead'),
+    behind: readTrack(track, 'behind'),
+    gone: track.includes('gone'),
+  }
+}
+
+/**
  * 解析 `git status --porcelain=v1 -z` 的输出。
  * @param text 标准输出
- * @returns 四组变更
+ * @returns 四组变更；带 `--branch` 时还有上游偏离信息
  */
 export function parseStatus(text: string): ParsedStatus {
   const parts = text.split('\0')
@@ -120,6 +167,15 @@ export function parseStatus(text: string): ParsedStatus {
   for (let index = 0; index < parts.length; index += 1) {
     const record = parts[index]
     if (record === undefined || record.length < 4) continue
+
+    // 头行以 `## ` 开头，与变更记录同样以 NUL 分隔；它给出上游领先/落后数量
+    if (record.startsWith('## ')) {
+      const upstream = parseStatusBranch(record)
+
+      if (upstream !== null) result.upstream = upstream
+
+      continue
+    }
 
     const indexStatus = record[0] ?? ' '
     const worktreeStatus = record[1] ?? ' '

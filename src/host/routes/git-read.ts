@@ -50,18 +50,25 @@ export const READ_METHODS: Record<string, (repo: string, body: Record<string, un
      * 未跟踪文件逐个列举在大仓库里可能超过 16 MB 输出上限，直接让整个面板不可用。
      * 超限时退回按目录折叠（`--untracked-files=normal`）：少几行文件列表，
      * 但状态、分支与已跟踪改动都能正常显示。
+     *
+     * `--branch` 让输出首行带上游偏离：客户端拿它判断远端引用是否变过，
+     * 否则外部 `git fetch` 拉回新提交后，界面里的一切看上去都没变，同步箭头不会更新。
      */
-    const statusResult = await execGit(repo, ['status', '--porcelain=v1', '-z', '--untracked-files=all']).catch(
-      async (error: unknown) => {
-        if (error instanceof GitError && error.code === 'GIT_OUTPUT_TOO_LARGE') {
-          console.error('[dsh-ide] 未跟踪文件过多，退回按目录折叠:', repo)
+    const statusResult = await execGit(repo, [
+      'status',
+      '--porcelain=v1',
+      '-z',
+      '--branch',
+      '--untracked-files=all',
+    ]).catch(async (error: unknown) => {
+      if (error instanceof GitError && error.code === 'GIT_OUTPUT_TOO_LARGE') {
+        console.error('[dsh-ide] 未跟踪文件过多，退回按目录折叠:', repo)
 
-          return execGit(repo, ['status', '--porcelain=v1', '-z', '--untracked-files=normal'])
-        }
+        return execGit(repo, ['status', '--porcelain=v1', '-z', '--branch', '--untracked-files=normal'])
+      }
 
-        throw error
-      },
-    )
+      throw error
+    })
 
     const branch = branchResult.code === 0 ? branchResult.stdout.trim() : ''
 

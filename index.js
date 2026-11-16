@@ -2609,15 +2609,17 @@ function shellPath(configured) {
   if (fromEnv !== void 0 && fromEnv !== "") return fromEnv;
   return process.platform === "win32" ? "cmd.exe" : "/bin/sh";
 }
-var PTY_WRAPPER = `stty cols ${String(DEFAULT_PTY_COLS)} rows ${String(DEFAULT_PTY_ROWS)} 2>/dev/null; exec "$0" -lc "$1"`;
+var PTY_STDIN_FD = 3;
+var PTY_WRAPPER = `stty cols ${String(DEFAULT_PTY_COLS)} rows ${String(DEFAULT_PTY_ROWS)} 2>/dev/null; exec "$0" -lc "$1" <&${String(PTY_STDIN_FD)}`;
 function launchSpec(shell, command) {
   if (process.platform === "darwin") {
     return {
       file: "/usr/bin/script",
-      args: ["-q", "/dev/null", "/bin/sh", "-c", PTY_WRAPPER, shell, command]
+      args: ["-q", "/dev/null", "/bin/sh", "-c", PTY_WRAPPER, shell, command],
+      pty: true
     };
   }
-  return { file: shell, args: ["-lc", command] };
+  return { file: shell, args: ["-lc", command], pty: false };
 }
 function launchEnv() {
   const env = { ...process.env };
@@ -2718,9 +2720,9 @@ function startRun(config, settingsShell, root) {
     child = spawn3(spec.file, spec.args, {
       cwd: record.cwd,
       env: launchEnv(),
-      // stdin 必须是 ignore：关掉它 macOS 的 script 会挂在等待输入上，
-      // 用管道又会因为不是 tty 而直接报 tcgetattr 失败退出
-      stdio: ["ignore", "pipe", "pipe"],
+      // script 自己的 stdin 必须是 ignore：它只接受 /dev/null，换成管道或 FIFO 会因
+      // tcgetattr 不受支持而直接退出。PTY 模式下再多给一个管道给子进程当 stdin（见 PTY_WRAPPER）
+      stdio: spec.pty ? ["ignore", "pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"],
       // 独立进程组：停止时才能连同 shell fork 出的服务进程一起终止
       detached: process.platform !== "win32"
     });
@@ -2733,6 +2735,10 @@ function startRun(config, settingsShell, root) {
   children.set(id, child);
   child.stdout?.setEncoding("utf8");
   child.stderr?.setEncoding("utf8");
+  const stdinKeepAlive = spec.pty ? child.stdio[PTY_STDIN_FD] ?? null : null;
+  const releaseStdin = () => {
+    if (stdinKeepAlive !== null && typeof stdinKeepAlive.destroy === "function") stdinKeepAlive.destroy();
+  };
   let firstChunk = true;
   const write = (chunk) => {
     const text = firstChunk ? stripPtyPreamble(chunk) : chunk;
@@ -2750,6 +2756,7 @@ function startRun(config, settingsShell, root) {
     record.error = error.message;
     record.endedAt = Date.now();
     children.delete(id);
+    releaseStdin();
   };
   child.stdout?.on("error", failStream);
   child.stderr?.on("error", failStream);
@@ -2761,6 +2768,7 @@ function startRun(config, settingsShell, root) {
     record.error = error.message;
     record.endedAt = Date.now();
     children.delete(id);
+    releaseStdin();
   });
   child.on("exit", (code, signal) => {
     const suffix = signal === null ? `exit code ${String(code)}` : `terminated by signal ${signal}`;
@@ -2771,6 +2779,7 @@ function startRun(config, settingsShell, root) {
     record.exitCode = code;
     record.endedAt = Date.now();
     children.delete(id);
+    releaseStdin();
   });
   return record;
 }

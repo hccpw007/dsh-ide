@@ -53,7 +53,7 @@ export interface TerminalKernel {
    * @param onRendered 渲染完成回调；滚动到底等操作必须等它，写入是异步的
    */
   write(data: string, onRendered?: () => void): void
-  /** 清屏。 */
+  /** 清屏：清除屏幕内容与滚动历史，并把光标归位到左上角。 */
   clear(): void
   /** 按容器尺寸重算列行并回报。 */
   fit(): { cols: number; rows: number }

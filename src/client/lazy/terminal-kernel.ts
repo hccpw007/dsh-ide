@@ -92,7 +92,10 @@ function create(options: TerminalKernelOptions): TerminalKernel {
       terminal.write(data, onRendered)
     },
     clear() {
-      terminal.clear()
+      // 不能用 terminal.clear()：它只清可见区域，光标列位置与滚动历史都保留，
+      // 于是「清屏后重新写入」会从上一行的列偏移开始（上一行 55 个字符，新内容就缩进 55 列）。
+      // 用标准序列重置 SGR、光标归位、清屏并清掉滚动历史。
+      terminal.write('\x1b[0m\x1b[H\x1b[2J\x1b[3J')
     },
     fit() {
       try {

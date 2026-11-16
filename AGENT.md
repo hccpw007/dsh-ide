@@ -74,6 +74,26 @@ React 在渲染期抛错会卸载到最近的错误边界，没有边界就是�
 新增「一处改动、多面可见」的状态时必须进池，禁止放在组件内部 state——否则会出现
 一处显示「已修改」、另一处显示「已保存」，或者两面并发写盘被乐观锁判成冲突。
 
+### Git 数据的刷新：三个单一入口
+
+Git 数据在多处显示（顶部工具栏分支格、对话输入框分支控件、Git 面板的分支树与历史、
+状态栏、项目树）。这些地方一旦各写一套读取与轮询，就会出现「某处 fetch 后箭头不动」
+这类只有半个界面更新的状态，而且新增入口时极易漏改。因此固定为三个单一入口，**新增
+相关功能一律接入，不得另起一套**：
+
+| 关注点 | 唯一入口 | 规则 |
+|---|---|---|
+| 读分支名与箭头 | `services.gitBranchInfo()` + `subscribeGitStatus` | 与文件状态映射出自同一次 `git status`（`--branch` 头行）。**禁止**自己调 `readRefs` 算领先/落后，两路读取会产生半新半旧的组合 |
+| 通知「Git 可能变了」 | `common/git-activity` 的 `notifyGitActivity` / `subscribeGitActivity` | 跨承载面唯一通道。新增**写操作或 fetch 入口**，成功后必须调 `services.refreshGitStatus()`（内部已广播）或直接 `notifyGitActivity()` |
+| 定时发现外部改动 | `shell/background-sync` 的 `attachWorkspaceSync(root, host)` | 全局唯一的 Git 定时器，按工作区根分桶；同一工作区的多个承载面共用一个桶。新增需要「不操作也能自动更新」的显示点，用 `attachWorkspaceSync` 登记，**禁止**自己写 `setInterval` 读 git |
+
+对话页没有工作台、拿不到服务总线，因此它的分支控件（`composer-branch`）也走
+`attachWorkspaceSync` 登记，`onChanged` 里发一次 `notifyGitActivity()`；它的分支数据
+直接读 `readStatus`（同一份 `git status`），不需要另跑 `readRefs`。
+
+判断外部改动的指纹（`background-sync` 的 `signatureOf`）必须包含上游偏离数量：远端
+引用变化不会改动工作区里的任何字节，只看变更列表发现不了，同步箭头会永远停在旧值。
+
 ## 四、目录结构
 
 ```

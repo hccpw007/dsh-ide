@@ -203,13 +203,7 @@ export function MainToolbar({ services, t, onClose }: MainToolbarProps): React.R
 
       {/* Git 区：非仓库工作区时整块点击都转成「是否初始化」的确认 */}
       <div className="flex min-w-0 items-center gap-0.5" onClickCapture={interceptGitAreaClick}>
-        <BranchControl
-          t={t}
-          services={services}
-          root={root}
-          onBusyChange={setBusy}
-          onRequestUpdate={openUpdateProject}
-        />
+        <BranchControl t={t} services={services} onBusyChange={setBusy} onRequestUpdate={openUpdateProject} />
 
         {/* 合并状态：与截图一致，紧跟在分支名后面显示当前操作与 Accept / Abort */}
         <MergeStatusBar t={t} services={services} />

@@ -13,6 +13,7 @@ import { mentionFileInComposer, mentionRangeInComposer as mentionFileRangeInComp
 import type { ComposerMentionResult } from './composer-mention'
 import type {
   DiffSource,
+  GitBranchInfo,
   IdeContextMenuRequest,
   IdeServices,
   IdeSettingsView,
@@ -200,6 +201,13 @@ export class WorkbenchServices implements IdeServices {
   private readonly fileHistoryListeners = new Listeners<[string]>()
 
   private gitStatusValue: ReadonlyMap<string, string> = new Map()
+  /**
+   * 当前分支与它相对上游的偏离数量。
+   *
+   * 与 `gitStatusValue` 出自同一次 `git status`，随同一个订阅一起广播：分支名与
+   * 同步箭头是两份视图，但只有一个事实来源，避免各显示方各自跑 git 得出不同结论。
+   */
+  private gitBranchInfoValue: GitBranchInfo = { branch: '', ahead: 0, behind: 0, pendingCommit: false }
   /** 被忽略路径集合；null 表示这次会话还没读到过，项目树据此避免先铺满再收起。 */
   private gitIgnoredValue: ReadonlySet<string> | null = null
   /**
@@ -268,8 +276,9 @@ export class WorkbenchServices implements IdeServices {
     this.rootValue = root
     // 换了工作区，旧的忽略集合对新仓库不成立，回到「未读到」等下一次拉取
     this.gitIgnoredValue = null
-    // 旧仓库的状态字母对新仓库毫无意义，先清空再等新结论，避免短时显示上一个仓库的 M/A
+    // 旧仓库的状态字母与分支结论对新仓库毫无意义，先清空再等新结论，避免短时显示上一个仓库的 M/A
     this.gitStatusValue = new Map()
+    this.gitBranchInfoValue = { branch: '', ahead: 0, behind: 0, pendingCommit: false }
     this.gitRepositoryValue = true
     this.rootListeners.emit()
     this.gitStatusListeners.emit()
@@ -516,6 +525,10 @@ export class WorkbenchServices implements IdeServices {
     return this.gitStatusValue
   }
 
+  gitBranchInfo(): GitBranchInfo {
+    return this.gitBranchInfoValue
+  }
+
   gitRepository(): boolean {
     return this.gitRepositoryValue
   }
@@ -580,6 +593,7 @@ export class WorkbenchServices implements IdeServices {
 
     void apiPost<{
       branch: string
+      upstream?: { upstream: string; ahead: number; behind: number; gone: boolean }
       staged: { path: string; indexStatus: string; worktreeStatus: string }[]
       unstaged: { path: string; indexStatus: string; worktreeStatus: string }[]
       untracked: { path: string; indexStatus: string; worktreeStatus: string }[]
@@ -591,6 +605,7 @@ export class WorkbenchServices implements IdeServices {
           // 不是仓库属于正常状态，不打扰用户；其余错误才提示
           if (result.error.code !== 'GIT_NOT_REPOSITORY') console.error('[dsh-ide] 读取 Git 状态失败:', result.error)
           this.gitStatusValue = new Map()
+          this.gitBranchInfoValue = { branch: '', ahead: 0, behind: 0, pendingCommit: false }
           this.gitIgnoredValue = new Set()
           // 只有宿主明确回答「不是仓库」才隐藏 Git 入口；git 未安装之类的故障仍按仓库处理，
           // 否则用户会以为项目没进版本控制而反复找初始化入口
@@ -608,6 +623,17 @@ export class WorkbenchServices implements IdeServices {
           for (const item of value.untracked) map.set(item.path, '?')
 
           this.gitStatusValue = map
+          /*
+           * 分支与箭头和状态映射同源：领先/落后取自 `## branch...upstream [ahead N]`
+           * 头行，与文件列表出自同一次 git 调用，两者不会出现半新半旧的组合。
+           * 待提交标记直接看映射是否非空，省掉再比一次四组变更的长度。
+           */
+          this.gitBranchInfoValue = {
+            branch: value.branch,
+            ahead: value.upstream?.ahead ?? 0,
+            behind: value.upstream?.behind ?? 0,
+            pendingCommit: map.size > 0,
+          }
           this.gitIgnoredValue = new Set(value.ignored ?? [])
           this.gitRepositoryValue = true
         }

@@ -19,7 +19,7 @@ import {
   subscribeMergeWindow,
 } from '../features/conflicts/merge-window-store'
 import { bottomPanelFeatures, toolWindowFeatures } from '../features/registry'
-import { startBackgroundSync } from './background-sync'
+import { attachWorkspaceSync } from './background-sync'
 import { BottomPanel } from './BottomPanel'
 import { CommandPalette } from './CommandPalette'
 import { EditorArea } from './EditorArea'
@@ -222,13 +222,21 @@ export function Workbench({
   }, [services])
 
   // 后台同步：定时 fetch 远端并探测外部改动（终端里的 git 命令、同事的提交）。
-  // 工作台有主区与侧栏两个挂载点，重复调用由模块内部的引用计数合并成一个定时器；
+  // 工作台有主区与侧栏两个挂载点，同一工作区由模块内部按 root 合并成一个桶与一个
+  // 定时器；对话输入框的分支控件登记同一个工作区，因此不会另起一套轮询。
   // 承载面不可见（弹窗已收起）时不参与，避免隐藏期间继续起 git 进程。
   useEffect(() => {
-    if (!active) return undefined
+    if (!active || root === '') return undefined
 
-    return startBackgroundSync(services)
-  }, [active, services])
+    return attachWorkspaceSync(root, {
+      autoFetchSeconds: () => services.settings().autoFetchSeconds,
+      // 引用与状态可能都变了：总线重新拉 status，并让文件树等一起重读
+      onChanged: () => {
+        services.refreshGitStatus()
+        services.invalidate()
+      },
+    })
+  }, [active, root, services])
 
   // 承载面卸载时释放服务总线持有的定时器，避免它继续保活本实例
   useEffect(() => () => services.dispose(), [services])

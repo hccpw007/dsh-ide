@@ -30,7 +30,7 @@ import {
   takeConflictsRequest,
   type ConflictsRequest,
 } from '../../features/conflicts/conflicts-request'
-import { readRefs, readStatus } from '../../features/git/api'
+import { readStatus } from '../../features/git/api'
 import { BranchPopup, POPUP_HEIGHT, type BranchPopupServices } from '../../features/git/BranchPopup'
 import { GitDialogs, type GitDialogKind } from '../../features/git/GitDialogs'
 import { chevronDownIcon } from '../../features/git/icons-ui'
@@ -38,15 +38,13 @@ import { branchIcon, pushIcon, updateIcon } from '../../features/git/icons-vcs'
 import { resetToRemoteBranch, updateProject } from '../../features/git/update-project'
 import { UpdateProjectDialog } from '../../features/git/UpdateProjectDialog'
 import type { ToastKind, UpdateProjectMode } from '../contract'
+import { attachWorkspaceSync } from '../background-sync'
 import { readSessionCwd, subscribeSessions } from '../session-cwd'
 
 import { useComposerGitServices } from './composer-git-services'
 
 /** 提示停留时长：足够读完分支操作失败的原因，又不长期遮挡输入框。 */
 const NOTICE_DURATION_MS = 3000
-
-/** 定时重读分支的间隔：覆盖终端里直接跑 git、外部工具切分支这类收不到广播的变化。 */
-const REFRESH_INTERVAL_MS = 30_000
 
 /** 广播合并窗口：自动保存也会触发 Git 刷新广播，合并后再跑一次 git，避免频繁重读。 */
 const ACTIVITY_MERGE_MS = 600
@@ -128,13 +126,17 @@ export function ComposerBranchButton({
       }
     }
 
-    // 分支名与工作区状态互不依赖，并行读取省掉一次往返
-    void Promise.all([readRefs(cwd), readStatus(cwd)]).then(([result, status]) => {
+    /*
+     * 一次 `git status` 就够：分支名、上游偏离（`--branch` 头行）与变更列表都在
+     * 同一份输出里。此前这里还并行读一次 `git for-each-ref`，两路结果各算一次
+     * 领先/落后，任何一路漏刷新都会让箭头与分支名对不上。
+     */
+    void readStatus(cwd).then((status) => {
       if (cancelled) return
 
       // 不是 Git 仓库或读取失败时隐藏控件，原始错误留给控制台排查
-      if (!result.ok) {
-        console.error('[dsh-ide] 读取对话页分支失败:', result.error)
+      if (!status.ok) {
+        console.error('[dsh-ide] 读取对话页分支失败:', status.error)
         setBranch('')
         setAhead(0)
         setBehind(0)
@@ -143,21 +145,15 @@ export function ComposerBranchButton({
         return
       }
 
-      setBranch(result.value.head)
+      const value = status.value
 
+      setBranch(value.branch)
       // 领先/落后只对当前分支有意义：按钮上的同步箭头据此显示
-      const head = result.value.local.find((item) => item.isHead)
-      setAhead(head?.ahead ?? 0)
-      setBehind(head?.behind ?? 0)
+      setAhead(value.upstream?.ahead ?? 0)
+      setBehind(value.upstream?.behind ?? 0)
 
-      // 读不到状态就按无待提交处理，避免 git 服务异常时在分支名后误标 `*`
-      if (status.ok) {
-        const { staged, unstaged, untracked, conflicted } = status.value
-        setPendingCommit(staged.length + unstaged.length + untracked.length + conflicted.length > 0)
-      } else { // 状态读取失败：降级为不标记，原始错误进控制台
-        console.error('[dsh-ide] 读取对话页工作区状态失败:', status.error)
-        setPendingCommit(false)
-      }
+      const { staged, unstaged, untracked, conflicted } = value
+      setPendingCommit(staged.length + unstaged.length + untracked.length + conflicted.length > 0)
     })
 
     return () => {
@@ -207,19 +203,16 @@ export function ComposerBranchButton({
     }
   }, [refreshBranch])
 
-  // 兜底：切回前台与低频轮询时重读，覆盖终端里直接跑 git 这类发不出广播的变化
+  // 兜底：切回前台时立刻重读。后台同步在页面不可见期间整轮跳过，回来要看到最新值
   useEffect(() => {
     const refreshWhenVisible = (): void => {
       if (document.visibilityState === 'visible') refreshBranch()
     }
 
-    const timer = window.setInterval(refreshWhenVisible, REFRESH_INTERVAL_MS)
-
     window.addEventListener('focus', refreshWhenVisible)
     document.addEventListener('visibilitychange', refreshWhenVisible)
 
     return () => {
-      window.clearInterval(timer)
       window.removeEventListener('focus', refreshWhenVisible)
       document.removeEventListener('visibilitychange', refreshWhenVisible)
     }
@@ -232,6 +225,23 @@ export function ComposerBranchButton({
     refreshGitStatus: notifyGitActivity,
     t,
   })
+
+  /*
+   * 后台同步登记：与工作台共用按工作区分的定时器，本控件不再自己起轮询。
+   *
+   * 聊天页常常没有任何工作台挂着——那种情况下没有别的东西会定时探测引用，
+   * 分支控件就会一直停在旧箭头。登记之后，「谁在定时读 git」这个问题在插件里
+   * 只有一个答案，将来新增显示点也只需要登记，不必再复制一套 setInterval。
+   */
+  useEffect(() => {
+    if (cwd === '') return undefined
+
+    return attachWorkspaceSync(cwd, {
+      autoFetchSeconds: () => gitServices.settings().autoFetchSeconds,
+      // 聊天页没有总线：发一次跨承载面广播，自己与工作台两侧都会重读
+      onChanged: () => notifyGitActivity(),
+    })
+  }, [cwd, gitServices])
 
   /**
    * 供分支弹窗使用的最小工作台能力。

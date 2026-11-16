@@ -56,6 +56,18 @@ export interface IdeToast {
   message: string
 }
 
+/** 当前分支与它相对上游的偏离数量；所有分支名显示方共用这一份结论。 */
+export interface GitBranchInfo {
+  /** 当前分支名；游离 HEAD 时为 `HEAD`，还没读到或不是仓库时为空串。 */
+  branch: string
+  /** 领先上游的提交数；0 表示没有待推送的提交。 */
+  ahead: number
+  /** 落后上游的提交数；0 表示没有待合并的远端提交。 */
+  behind: number
+  /** 工作区是否存在待提交的改动（含未跟踪与冲突）；为 true 时分支名后加 `*`。 */
+  pendingCommit: boolean
+}
+
 /** 项目树里的选中项。 */
 export interface TreeSelection {
   /** 相对工作区根的路径；空串表示项目根。 */
@@ -118,6 +130,14 @@ export interface IdeServices {
   readonly dialogSizes: DialogFrameStore
   /** Git 状态映射：相对路径 → 状态字母。 */
   gitStatus(): ReadonlyMap<string, string>
+  /**
+   * 当前分支与它相对上游的偏离数量。
+   *
+   * 与 `gitStatus` 出自同一次 `git status`，随同一份广播更新。分支名的显示方
+   * （顶部工具栏）必须用它而不是自己跑 `git for-each-ref`：两条读法各算一次，
+   * 一台机器上会出现「分支名已换、箭头还是旧的」这类半边更新的状态。
+   */
+  gitBranchInfo(): GitBranchInfo
   /**
    * 当前工作区是否为 Git 仓库。
    *

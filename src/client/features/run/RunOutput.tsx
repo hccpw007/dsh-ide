@@ -96,15 +96,6 @@ export function RunOutput(props: RunOutputProps): React.ReactElement {
         <ToolIcon label="More" onClick={props.onMore}>
           {moreIcon()}
         </ToolIcon>
-
-        <span className="flex-1" />
-
-        {/* 命令与状态：IDEA 把命令行放在输出区顶部 */}
-        {props.process !== undefined && (
-          <span className="max-w-1/2 shrink-0 truncate font-mono text-[11px] text-secondary" title={props.process.command}>
-            {props.process.command}
-          </span>
-        )}
       </div>
 
       <pre
@@ -112,6 +103,13 @@ export function RunOutput(props: RunOutputProps): React.ReactElement {
         onScroll={props.onScroll}
         className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all px-2 py-1 font-mono text-[12px] leading-[1.5] text-primary"
       >
+        {/* 执行的命令：作为输出首行回显，不占工具条；随输出一起滚动，与终端观感一致 */}
+        {props.process !== undefined && (
+          <span className="block text-secondary" title={props.process.command}>
+            {props.process.command}
+          </span>
+        )}
+
         {runs.length === 0 ? (
           <span className="text-secondary">{props.emptyLabel}</span>
         ) : (

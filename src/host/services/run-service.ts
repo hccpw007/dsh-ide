@@ -19,6 +19,12 @@ const MAX_BUFFER_BYTES = 512 * 1024
 /** 停止进程的宽限期，超时后升级为 SIGKILL。 */
 const KILL_GRACE_MS = 3000
 
+/** PTY 的默认列数：够放下长命令行，避免进度条被折成多行。 */
+const DEFAULT_PTY_COLS = 200
+
+/** PTY 的默认行数。 */
+const DEFAULT_PTY_ROWS = 50
+
 /**
  * 已结束实例的保留上限。
  *
@@ -103,6 +109,86 @@ function shellPath(configured: string): string {
   if (fromEnv !== undefined && fromEnv !== '') return fromEnv
 
   return process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'
+}
+
+/**
+ * PTY 包装脚本。
+ *
+ * `$0` 是登录 shell、`$1` 是用户命令串：两者都由 argv 传入，因此这里不需要把命令
+ * 拼进脚本文本，注入面与直接 `spawn(shell, ['-lc', command])` 完全相同。
+ * `stty` 先设好行列，否则 PTY 默认 0×0，进度条会挤成一行。
+ */
+const PTY_WRAPPER = `stty cols ${String(DEFAULT_PTY_COLS)} rows ${String(DEFAULT_PTY_ROWS)} 2>/dev/null; exec "$0" -lc "$1"`
+
+/** 一次子进程启动的可执行文件与参数。 */
+interface LaunchSpec {
+  /** 可执行文件。 */
+  file: string
+  /** argv。 */
+  args: string[]
+}
+
+/**
+ * 构造子进程启动参数。
+ *
+ * 关键差异在「子进程能不能看到终端」：`dotnet build`、`npm`、`vite` 这类工具只有在
+ * stdout 是 TTY 时才输出颜色与进度条，走管道会退化成纯文本——这正是运行面板与
+ * 终端面板显示不一致的原因。macOS 用系统自带的 `script` 分配一个 PTY，语义与
+ * 终端面板一致；其它平台保持原来的管道执行。
+ * @param shell 登录 shell 路径
+ * @param command 用户命令串
+ * @returns 启动参数
+ */
+function launchSpec(shell: string, command: string): LaunchSpec {
+  // 只有 macOS 的 script 支持「把后续参数透传给 -c」，可在不拼接字符串的前提下
+  // 分配 PTY；其它平台退回管道执行，避免为了 PTY 拼接用户命令
+  if (process.platform === 'darwin') {
+    return {
+      file: '/usr/bin/script',
+      args: ['-q', '/dev/null', '/bin/sh', '-c', PTY_WRAPPER, shell, command],
+    }
+  }
+
+  return { file: shell, args: ['-lc', command] }
+}
+
+/**
+ * 构造子进程环境变量。
+ *
+ * PTY 下必须让工具自己判断终端能力：`FORCE_COLOR` 会覆盖它们的探测结果，把本该
+ * 彩色的输出压成纯文本。
+ *
+ * TERM 要连 `dumb` 一起覆盖：宿主进程常常跑在没有终端的环境里（`TERM=dumb`），
+ * 继承下去会让 dotnet、npm 这些工具认定「终端不支持颜色」而输出纯文本。
+ * @returns 环境变量
+ */
+function launchEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env }
+
+  delete env.FORCE_COLOR
+
+  // dumb / 空串都表示「无终端能力」，与真实终端面板的环境不符
+  if (env.TERM === undefined || env.TERM === '' || env.TERM === 'dumb') env.TERM = 'xterm-256color'
+  if (env.COLORTERM === undefined || env.COLORTERM === '') env.COLORTERM = 'truecolor'
+
+  return env
+}
+
+/**
+ * macOS `script` 启动时回显的伪影，不是命令输出。
+ *
+ * 内容是字面的 `^D` 加两次退格（`5e 44 08 08`），不是 0x04 控制字符——
+ * 按控制字符写正则永远匹配不上，伪影会原样留在输出开头。
+ */
+const PTY_PREAMBLE = /^\^D\x08\x08/
+
+/**
+ * 剥掉 PTY 启动伪影。
+ * @param chunk 首个输出分块
+ * @returns 去掉伪影的分块
+ */
+function stripPtyPreamble(chunk: string): string {
+  return chunk.replace(PTY_PREAMBLE, '')
 }
 
 /**
@@ -272,12 +358,17 @@ export function startRun(config: RunConfig, settingsShell: string, root: string)
   processes.set(id, record)
   buffers.set(id, { chunks: [], retainedBytes: 0, chars: 0, text: '' })
 
+  const shell = shellPath(settingsShell)
+  const spec = launchSpec(shell, config.command)
+
   let child: ReturnType<typeof spawn>
 
   try {
-    child = spawn(shellPath(settingsShell), ['-lc', config.command], {
+    child = spawn(spec.file, spec.args, {
       cwd: record.cwd,
-      env: { ...process.env, FORCE_COLOR: '0' },
+      env: launchEnv(),
+      // stdin 必须是 ignore：关掉它 macOS 的 script 会挂在等待输入上，
+      // 用管道又会因为不是 tty 而直接报 tcgetattr 失败退出
       stdio: ['ignore', 'pipe', 'pipe'],
       // 独立进程组：停止时才能连同 shell fork 出的服务进程一起终止
       detached: process.platform !== 'win32',
@@ -295,8 +386,21 @@ export function startRun(config: RunConfig, settingsShell: string, root: string)
   child.stdout?.setEncoding('utf8')
   child.stderr?.setEncoding('utf8')
 
-  child.stdout?.on('data', (chunk: string) => appendOutput(id, chunk))
-  child.stderr?.on('data', (chunk: string) => appendOutput(id, chunk))
+  // PTY 会把 stdout 与 stderr 合并到同一路，另一个管道只会收到伪影，这里不用处理
+  /** 首个分块要剥掉 script 的启动伪影，否则输出开头会多出控制字符。 */
+  let firstChunk = true
+
+  /** 把一块输出写进缓冲，剥掉首个分块里的 PTY 伪影。 */
+  const write = (chunk: string): void => {
+    const text = firstChunk ? stripPtyPreamble(chunk) : chunk
+
+    firstChunk = false
+
+    if (text !== '') appendOutput(id, text)
+  }
+
+  child.stdout?.on('data', write)
+  child.stderr?.on('data', write)
 
   // 流上的 'error'（管道破裂、EIO）没有监听器会被 EventEmitter 直接抛出，
   // 长跑 dev server 在终端会话销毁时可能触发，后果是宿主进程整体退出

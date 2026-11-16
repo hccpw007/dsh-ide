@@ -1,31 +1,18 @@
 /**
  * 运行面板右侧的输出区。
  *
- * 上面是 IDEA 风格的窄工具条（重跑、停止、滚动到底、清空、更多），下面是终端输出。
- * 输出带 ANSI 颜色，这里解析成彩色片段渲染，避免把 `\x1b[32m` 显示成乱码。
+ * 上面是 IDEA 风格的窄工具条（重跑、停止、滚动到底、清空、更多），下面是输出。
+ *
+ * 输出按终端语义渲染（见 `RunTerminal`）：宿主侧命令已经放进 PTY 执行，命令看到
+ * 的是真终端，因此这里必须用终端内核解析控制序列——ANSI 颜色、`\r` 覆盖的进度条、
+ * 光标上移重绘、清行清屏都能还原成与终端面板一致的画面。
  */
-import React, { useMemo } from 'react'
+import React from 'react'
 
-import { parseAnsi } from '../../../common/ansi'
-import { tailLines } from '../../../common/output-window'
+import type { TerminalKernel } from '../../lazy/terminal-api'
 
+import { RunTerminal } from './RunTerminal'
 import type { RunProcess } from './api'
-
-/**
- * 控制台最多渲染的尾部行数。
- *
- * 输出每轮轮询都会重解析，全量展开时行数上万，span 重建会把主线程占满；
- * 尾部若干行足够回看最近日志。
- */
-const MAX_RENDER_LINES = 1000
-
-/**
- * 只渲染尾部允许的最大字符数。
- *
- * 单行输出可能极长（进度条、压缩后的 JSON），按行数截断对它不起作用；
- * 再设一道字符上限，避免一次渲染几十万字符的 span。
- */
-const MAX_RENDER_CHARS = 128 * 1024
 
 /** 输出区 props。 */
 export interface RunOutputProps {
@@ -33,12 +20,14 @@ export interface RunOutputProps {
   process: RunProcess | undefined
   /** 输出文本。 */
   output: string
+  /** 输出整段替换的次数；变化时终端清屏重绘。 */
+  revision: number
   /** 是否还有运行中的实例。 */
   running: boolean
+  /** 终端字号。 */
+  fontSize: number
   /** 滚动到底。 */
   onScrollToEnd(): void
-  /** 输出区滚动；父组件据此判断是否继续跟随到底部。 */
-  onScroll(): void
   /** 清空本地输出。 */
   onClear(): void
   /** 重跑。 */
@@ -47,8 +36,10 @@ export interface RunOutputProps {
   onStop(): void
   /** 更多操作。 */
   onMore(event: React.MouseEvent): void
-  /** 滚动容器引用，便于父组件自动滚底。 */
-  outputRef: React.RefObject<HTMLPreElement>
+  /** 终端内核引用，供外层执行滚动到底等操作。 */
+  kernelRef: { current: TerminalKernel | null }
+  /** 翻译函数：工具条提示跟随 IDE 语言。 */
+  t(key: string): string
 }
 
 /**
@@ -57,75 +48,51 @@ export interface RunOutputProps {
  * @returns 工具条 + 输出
  */
 export function RunOutput(props: RunOutputProps): React.ReactElement {
-  // 输出每次轮询都会变，解析结果跟着重算；空输出时不必解析
-  const runs = useMemo(() => {
-    if (props.output === '') return []
-
-    // 只解析尾部若干行：全量展开会让每次轮询重建上万个 span，长跑输出下主线程会被拖住。
-    // 用 tailLines 反向扫描而不是 split，省掉每轮上万次字符串分配
-    const limited = tailLines(props.output, MAX_RENDER_LINES)
-    const visible = limited.length > MAX_RENDER_CHARS ? limited.slice(limited.length - MAX_RENDER_CHARS) : limited
-
-    return parseAnsi(visible)
-  }, [props.output])
-
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-code">
       {/* 工具条：与 IDEA 的服务输出工具条同序 */}
       <div className="flex h-7 shrink-0 items-center gap-0.5 border-b border-line1 bg-surface1 px-1.5">
-        <ToolIcon label="Restart" onClick={props.onRestart} disabled={props.process === undefined}>
+        <ToolIcon label={props.t('restart')} onClick={props.onRestart} disabled={props.process === undefined}>
           {restartIcon()}
         </ToolIcon>
 
-        <ToolIcon label="Stop" onClick={props.onStop} disabled={!props.running} danger>
+        <ToolIcon label={props.t('stop')} onClick={props.onStop} disabled={!props.running} danger>
           {stopIcon()}
         </ToolIcon>
 
         <span className="mx-1 h-3.5 w-px bg-line1" />
 
-        <ToolIcon label="Scroll to End" onClick={props.onScrollToEnd}>
+        <ToolIcon label={props.t('toolbarScrollToEnd')} onClick={props.onScrollToEnd}>
           {scrollEndIcon()}
         </ToolIcon>
 
-        <ToolIcon label="Clear All" onClick={props.onClear}>
+        <ToolIcon label={props.t('clear')} onClick={props.onClear}>
           {clearIcon()}
         </ToolIcon>
 
-        <ToolIcon label="More" onClick={props.onMore}>
+        <ToolIcon label={props.t('toolbarMore')} onClick={props.onMore}>
           {moreIcon()}
         </ToolIcon>
       </div>
 
-      <pre
-        ref={props.outputRef}
-        onScroll={props.onScroll}
-        className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-all px-2 py-1 font-mono text-[12px] leading-[1.5] text-primary"
-      >
-        {/* 执行的命令：启动后作为首行回显，不占工具条；随输出一起滚动，与终端观感一致。
-            未启动（无实例，或实例已退出且没产出任何输出）时整块留空，不显示命令与占位文案 */}
-        {props.process !== undefined && (props.running || props.output !== '') && (
-          <span className="block text-secondary" title={props.process.command}>
-            {props.process.command}
-          </span>
-        )}
+      {/* 执行的命令：启动后作为首行回显，不占工具条。
+          未启动（无实例，或实例已退出且没产出任何输出）时整块留空，不显示命令与占位文案 */}
+      {props.process !== undefined && (props.running || props.output !== '') && (
+        <div
+          className="shrink-0 truncate border-b border-line1 px-2 py-1 font-mono text-[11px] text-secondary"
+          title={props.process.command}
+        >
+          {props.process.command}
+        </div>
+      )}
 
-        {runs.map((run, index) => (
-          <span
-            // 片段顺序稳定，用下标做 key 足够
-            key={index}
-            style={{
-              // ANSI 色名取自终端色板变量，深浅主题各一套
-              // color 已经是可用的 CSS 值：基本色是主题变量引用，256 色/真彩是具体颜色
-              color: run.color,
-              fontWeight: run.bold === true ? 600 : undefined,
-              opacity: run.dim === true ? 0.7 : undefined,
-              textDecoration: run.underline === true ? 'underline' : undefined,
-            }}
-          >
-            {run.text}
-          </span>
-        ))}
-      </pre>
+      {/* 输出屏幕：按终端语义渲染 ANSI 颜色与光标控制 */}
+      <RunTerminal
+        output={props.output}
+        revision={props.revision}
+        fontSize={props.fontSize}
+        kernelRef={props.kernelRef}
+      />
     </div>
   )
 }

@@ -11,7 +11,6 @@ import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore }
 
 import { apiGet } from '../../../common/api'
 import { openIdeContextMenu } from '../../../common/context-menu'
-import { appendOutput, tailOutput } from '../../../common/output-window'
 import { useDialogFrame } from '../../../common/dialog-frame'
 import { usePersistedLayout } from '../../../common/persisted-layout'
 import { SplitHandle } from '../../../common/split-handle'
@@ -24,10 +23,14 @@ import {
   type RunConfig,
   type RunProcess,
 } from './api'
+import type { TerminalKernel } from '../../lazy/terminal-api'
 import type { FeatureViewProps } from '../../shell/contract'
 import { ContextMenu, type MenuItem, type MenuState } from '../git/menu'
 import { RunOutput } from './RunOutput'
 import { RunTree } from './RunTree'
+
+/** 客户端保留的输出字符上限；超过后重新拉取宿主缓冲的最新整段。 */
+const MAX_CLIENT_OUTPUT_CHARS = 2 * 1024 * 1024
 
 /** 轮询间隔：选中实例时拉输出与状态。 */
 const POLL_INTERVAL_MS = 800
@@ -103,6 +106,8 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
   const [processes, setProcesses] = useState<RunProcess[]>([])
   const [activeId, setActiveId] = useState('')
   const [output, setOutput] = useState('')
+  /** 输出整段替换的次数：宿主缓冲裁剪时终端需要清屏重绘，而不是继续追加。 */
+  const [outputRevision, setOutputRevision] = useState(0)
   const [draft, setDraft] = useState<DraftConfig | null>(null)
   const [error, setError] = useState('')
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -111,6 +116,8 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
   const offsetRef = useRef(0)
   /** 当前选中的实例，用于丢弃切换后迟到的输出响应。 */
   const activeIdRef = useRef(activeId)
+  /** 客户端输出已达上限，下一轮改拉宿主整段覆盖而不是继续追加。 */
+  const resyncRef = useRef(false)
   const draftDialog = useDialogFrame(services.dialogSizes, {
     // 带 v2 是因为旧标识记过更大的尺寸，换新标识后首次打开回到贴合内容的默认大小
     key: 'run-config-v2',
@@ -134,13 +141,21 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
   const draftOpenRef = useRef(false)
 
   activeIdRef.current = activeId
-  const outputRef = useRef<HTMLPreElement | null>(null)
+  /** 输出终端内核；工具条与自动跟随都通过它操作屏幕。 */
+  const kernelRef = useRef<TerminalKernel | null>(null)
 
   // 订阅工作区根：切换项目时组件不重挂载，只有订阅到新根才能重拉该项目的实例与输出
   const root = useSyncExternalStore(
     (listener) => services.subscribeRoot(listener),
     () => services.root,
     () => services.root,
+  )
+
+  /** 输出终端字号：与编辑器字号一致，改设置立即生效。 */
+  const fontSize = useSyncExternalStore(
+    (listener) => services.subscribeSettings(listener),
+    () => services.settings().fontSize,
+    () => services.settings().fontSize,
   )
 
   /**
@@ -172,8 +187,10 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
   useEffect(() => {
     activeIdRef.current = ''
     offsetRef.current = 0
+    resyncRef.current = false
     setActiveId('')
     setOutput('')
+    setOutputRevision((previous) => previous + 1)
     setProcesses([])
     setConfigs([])
     setError('')
@@ -236,9 +253,12 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
 
   // 切换实例时先把输出与偏移量清干净。必须排在轮询 effect 前面：两个 effect 都挂在
   // activeId 上，React 按声明顺序执行，先重置再拉取才不会用上一个实例的偏移量去读新实例。
+  // revision 同步递增，让终端清屏：否则上一个实例的画面会留在屏幕上。
   useEffect(() => {
     offsetRef.current = 0
+    resyncRef.current = false
     setOutput('')
+    setOutputRevision((previous) => previous + 1)
   }, [activeId])
 
   /** 当前选中的实例是否仍在运行：只有运行中才需要 800ms 的高频输出轮询。 */
@@ -287,11 +307,27 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
 
         if (result.ok && result.value.text !== '') {
           offsetRef.current = result.value.bytes
-          // 缓冲被裁剪时宿主整段重发，这里整段替换而不是追加；
-          // 两种路径都只保留尾部窗口，避免长跑进程把客户端内存与解析成本推高
-          setOutput((previous) =>
-            result.value.overflowed ? tailOutput(result.value.text) : appendOutput(previous, result.value.text),
-          )
+
+          // 宿主缓冲被裁剪、或客户端已达上限时整段重发：终端必须清屏重绘，
+          // 否则旧内容会与新尾部拼在一起。这里不能提前 return，否则本轮会跳过实例列表刷新
+          if (result.value.overflowed || resyncRef.current) {
+            resyncRef.current = false
+            setOutput(result.value.text)
+            setOutputRevision((previous) => previous + 1)
+          } else {
+            // 输出在终端里必须连续：不能截掉开头，否则 ANSI 状态与光标位置上文全丢，
+            // 重绘会错位。超过上限时归零偏移量，下一轮让宿主重发整段（最多 512KB）
+            setOutput((previous) => {
+              const next = previous + result.value.text
+
+              if (next.length > MAX_CLIENT_OUTPUT_CHARS) {
+                offsetRef.current = 0
+                resyncRef.current = true
+              }
+
+              return next
+            })
+          }
         }
       }
 
@@ -352,35 +388,22 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
     // root 变化时要立刻用新根重挂轮询；运行状态翻转时切换节奏
   }, [activeId, activeRunning, root])
 
-  /*
-   * 输出追加后自动滚到底。
-   *
-   * 只在用户本来就停在底部时才跟随：向上翻看历史时被每轮输出拽回底部，
-   * 会让日志根本没法读。同时避免无条件读 scrollHeight 造成的强制 reflow。
-   */
-  const stickToBottomRef = useRef(true)
-
-  useEffect(() => {
-    const element = outputRef.current
-    if (element === null || !stickToBottomRef.current) return
-
-    element.scrollTop = element.scrollHeight
-  }, [output])
-
-  const handleOutputScroll = useCallback((): void => {
-    const element = outputRef.current
-    if (element === null) return
-
-    // 距底部 24px 内视为「跟随」，留一点余量避免浮点误差导致状态抖动
-    stickToBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24
-  }, [])
-
-
   // 上下文变化时重新拉列表：切换会话、git 操作或文件保存都可能改变状态
   useEffect(
     () => services.subscribeInvalidate(() => void refresh()),
     [refresh, services],
   )
+
+  /**
+   * 清空输出屏幕。
+   *
+   * 递增 revision 是必需的：同一份空文本若只是重复 setOutput('')，终端不会重绘，
+   * 屏幕上残留的旧内容会一直留着。
+   */
+  const clearOutput = useCallback((): void => {
+    setOutput('')
+    setOutputRevision((previous) => previous + 1)
+  }, [])
 
   /**
    * 启动一个配置。
@@ -532,7 +555,7 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
           disabled: activeProcess.state !== 'running',
           run: () => void stop(activeProcess.id),
         })
-        items.push({ id: 'clear', label: t('clear'), separatorBefore: true, run: () => setOutput('') })
+        items.push({ id: 'clear', label: t('clear'), separatorBefore: true, run: clearOutput })
       }
 
       items.push({
@@ -544,7 +567,7 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
 
       setMenu({ x: event.clientX, y: event.clientY + 20, items })
     },
-    [activeProcess, restart, stop, t],
+    [activeProcess, clearOutput, restart, stop, t],
   )
 
   return (
@@ -603,15 +626,14 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
         <RunOutput
           process={activeProcess}
           output={output}
+          revision={outputRevision}
           running={activeProcess?.state === 'running'}
-          onScroll={handleOutputScroll}
+          fontSize={fontSize}
           onScrollToEnd={() => {
-            const element = outputRef.current
-            if (element !== null) element.scrollTop = element.scrollHeight
-            // 手动点「滚动到底」后恢复跟随
-            stickToBottomRef.current = true
+            // 滚到底后终端自己会回调 onScrolledToBottom，跟随状态随之恢复
+            kernelRef.current?.scrollToBottom()
           }}
-          onClear={() => setOutput('')}
+          onClear={clearOutput}
           onRestart={() => {
             if (activeProcess === undefined) return
             void restart(activeProcess)
@@ -621,7 +643,8 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
             void stop(activeProcess.id)
           }}
           onMore={openMoreMenu}
-          outputRef={outputRef}
+          kernelRef={kernelRef}
+          t={t}
         />
       </div>
 

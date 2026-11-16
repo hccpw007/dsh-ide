@@ -41,8 +41,10 @@ function create(options: TerminalKernelOptions): TerminalKernel {
   const terminal = new Terminal({
     fontSize: options.fontSize,
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+    // 运行面板的输出区只读：命令由面板自己的工具条控制，屏幕不抢键盘
+    disableStdin: options.readOnly === true,
     cursorBlink: true,
-    scrollback: 1000,
+    scrollback: options.scrollback ?? 1000,
     theme: {
       // ANSI 色板先铺开：缺项时 xterm 按自身默认值补齐，不会留下空色
       ...options.theme.ansi,
@@ -61,6 +63,21 @@ function create(options: TerminalKernelOptions): TerminalKernel {
   terminal.onData((data) => options.onData(data))
   terminal.onResize(({ cols, rows }) => options.onResize(cols, rows))
 
+  // 滚动位置即「是否跟随」：viewport 位于 bottom 之外时说明用户在翻历史
+  let atBottom = true
+
+  terminal.onScroll((viewportY) => {
+    const bottom = terminal.buffer.active.baseY
+    const nowAtBottom = viewportY >= bottom
+
+    if (nowAtBottom === atBottom) return
+
+    atBottom = nowAtBottom
+
+    if (nowAtBottom) options.onScrolledToBottom?.()
+    else options.onScrolledUp?.()
+  })
+
   // 首次 fit 必须等容器有尺寸；用微任务避开挂载当帧的 0×0
   queueMicrotask(() => {
     try {
@@ -71,8 +88,8 @@ function create(options: TerminalKernelOptions): TerminalKernel {
   })
 
   return {
-    write(data: string) {
-      terminal.write(data)
+    write(data: string, onRendered?: () => void) {
+      terminal.write(data, onRendered)
     },
     clear() {
       terminal.clear()
@@ -88,6 +105,18 @@ function create(options: TerminalKernelOptions): TerminalKernel {
     },
     focus() {
       terminal.focus()
+    },
+    setFontSize(size: number) {
+      terminal.options.fontSize = size
+
+      try {
+        fit.fit()
+      } catch (error) { // 容器不可见时无法计算字符度量，等下一次尺寸回调
+        console.error('[dsh-ide] 终端字号更新后适配失败:', error)
+      }
+    },
+    scrollToBottom() {
+      terminal.scrollToBottom()
     },
     getSelection() {
       return terminal.getSelection()

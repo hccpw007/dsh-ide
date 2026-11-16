@@ -39,6 +39,10 @@ export const locales: LocaleDictionaries = {
     save: '保存',
     // 右键菜单：打开 IDE 设置
     menuSettings: '设置…',
+    // 输出工具条：滚动到末尾
+    toolbarScrollToEnd: '滚动到末尾',
+    // 输出工具条：更多操作
+    toolbarMore: '更多操作',
   },
   en: {
     title: 'Run',
@@ -57,5 +61,7 @@ export const locales: LocaleDictionaries = {
     cancel: 'Cancel',
     save: 'Save',
     menuSettings: 'Settings…',
+    toolbarScrollToEnd: 'Scroll to End',
+    toolbarMore: 'More Actions',
   },
 }

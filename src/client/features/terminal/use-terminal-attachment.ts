@@ -13,10 +13,9 @@ import type {
   TerminalInput,
   TerminalRemote,
 } from '../../../common/terminal-remote'
+import { readTerminalTheme } from '../../../common/terminal-theme'
 import type { TerminalKernel, TerminalTheme } from '../../lazy/terminal-api'
 import { LazyChunkError, loadLazyChunk } from '../../lazy/loader'
-
-import { readTerminalTheme } from './terminal-bindings'
 
 /**
  * 待写入输出的字符上限。

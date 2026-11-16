@@ -117,7 +117,7 @@ src/
 │       ├── fs-service.ts     目录列举、原子写、CRUD、二进制探测
 │       ├── search-service.ts 递归遍历与文件名/内容搜索
 │       ├── git-service.ts    git 执行、仓库串行队列、错误映射
-│       ├── run-service.ts    进程登记、输出环形缓冲、终止阶梯
+│       ├── run-service.ts    进程登记、PTY 执行、输出环形缓冲、终止阶梯
 │       └── settings-service.ts  设置与运行配置的落盘
 ├── client/                   客户端半（浏览器侧）
 │   ├── index.tsx             入口：注册三形态、语言包、终端 Remote
@@ -125,7 +125,7 @@ src/
 │   ├── shell/                外壳：契约、注册表、布局、四区组件、服务总线
 │   ├── features/             各功能，每个目录自包含
 │   └── styles/input.css      Tailwind 入口
-├── common/                   跨层纯逻辑（cn、locale、http-route/body、api、terminal-remote、split-handle、output-window）
+├── common/                   跨层纯逻辑（cn、locale、http-route/body、api、terminal-remote、terminal-theme、split-handle）
 └── types/                    宿主 API 与资源模块的类型声明
 ```
 
@@ -159,6 +159,20 @@ feature 不得反向依赖 shell 的具体实现，只能依赖 `contract.ts` �
   宿主与全部会话共用事件循环，一次不可中断的回溯会让整个应用卡死。
 - 主线程上的差异对齐、语法高亮、逐行正则都必须有「总量」上限，而不只是单次上限——
   按次数/字符记账的预算挡不住「每项都刚好在阈值内」的累积开销。
+
+## 七之二、终端输出的两条铁律
+
+运行面板与终端面板执行的都是「用户命令」，显示结果必须一致。任何一侧偏离下面两条，
+就会出现「同一命令在两个面板里长得不一样」：
+
+- **命令必须在 PTY 里跑**。`dotnet build`、`npm`、`vite` 只在 stdout 是 TTY 时才输出颜色与
+  进度条；走管道会退化出「正在确定要还原的项目…」这类中间帧，且没有颜色。宿主侧因此用
+  系统 `script` 分配 PTY（`run-service` 的 `launchSpec`），并清掉 `TERM=dumb` 与 `FORCE_COLOR`。
+- **输出必须用终端内核渲染**。ANSI 覆盖（`\r`）、光标上移重绘（`\e[1F`）、清行清屏
+  （`\e[K`/`\e[J`）都是命令真实使用的控制序列，逐段染色还原不了——进度条会被拼成几十行。
+  运行面板的输出区复用 `lazy/terminal-kernel`（只读模式），与终端面板共享 `common/terminal-theme`
+  的同一份色板。
+- 往终端写输出是**异步**的：需要「跟随到底」时必须用 `write` 的渲染完成回调，提前滚会停在旧位置。
 
 ## 八、命名与代码规范
 

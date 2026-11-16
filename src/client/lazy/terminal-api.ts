@@ -22,22 +22,47 @@ export interface TerminalKernelOptions {
   theme: TerminalTheme
   /** 字号。 */
   fontSize: number
-  /** 用户输入回调。 */
+  /** 用户输入回调；只读模式不会触发。 */
   onData(data: string): void
   /** 尺寸变化回调。 */
   onResize(cols: number, rows: number): void
+  /**
+   * 滚动到顶部（不再处于底部）时回调。
+   *
+   * 运行面板据此暂停自动跟随：用户向上翻看历史时，新输出不该把视图拽回底部。
+   */
+  onScrolledUp?(): void
+  /** 滚动回底部时回调；与 onScrolledUp 配对。 */
+  onScrolledToBottom?(): void
+  /**
+   * 只读模式：不接受键盘输入。
+   *
+   * 运行面板的输出区照终端渲染（这样 ANSI 覆盖、进度条、颜色才与终端一致），
+   * 但命令由运行面板自己的工具条控制，屏幕不该抢键盘焦点。
+   */
+  readOnly?: boolean
+  /** 回滚行数上限；缺省用内核默认值。 */
+  scrollback?: number
 }
 
 /** 终端内核实例。 */
 export interface TerminalKernel {
-  /** 写入输出。 */
-  write(data: string): void
+  /**
+   * 写入输出。
+   * @param data 待写入文本
+   * @param onRendered 渲染完成回调；滚动到底等操作必须等它，写入是异步的
+   */
+  write(data: string, onRendered?: () => void): void
   /** 清屏。 */
   clear(): void
   /** 按容器尺寸重算列行并回报。 */
   fit(): { cols: number; rows: number }
   /** 聚焦终端。 */
   focus(): void
+  /** 设置字号并重绘；字号变化后字符度量随之改变，必须重新 fit。 */
+  setFontSize(size: number): void
+  /** 滚到底部。 */
+  scrollToBottom(): void
   /** 读取当前选中的文本；没有选中时为空串。 */
   getSelection(): string
   /** 全选终端缓冲区内容。 */

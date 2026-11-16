@@ -2596,6 +2596,8 @@ import { spawn as spawn3 } from "node:child_process";
 import { homedir } from "node:os";
 var MAX_BUFFER_BYTES = 512 * 1024;
 var KILL_GRACE_MS = 3e3;
+var DEFAULT_PTY_COLS = 200;
+var DEFAULT_PTY_ROWS = 50;
 var MAX_FINISHED_INSTANCES = 20;
 var processes = /* @__PURE__ */ new Map();
 var buffers = /* @__PURE__ */ new Map();
@@ -2606,6 +2608,27 @@ function shellPath(configured) {
   const fromEnv = process.env.SHELL;
   if (fromEnv !== void 0 && fromEnv !== "") return fromEnv;
   return process.platform === "win32" ? "cmd.exe" : "/bin/sh";
+}
+var PTY_WRAPPER = `stty cols ${String(DEFAULT_PTY_COLS)} rows ${String(DEFAULT_PTY_ROWS)} 2>/dev/null; exec "$0" -lc "$1"`;
+function launchSpec(shell, command) {
+  if (process.platform === "darwin") {
+    return {
+      file: "/usr/bin/script",
+      args: ["-q", "/dev/null", "/bin/sh", "-c", PTY_WRAPPER, shell, command]
+    };
+  }
+  return { file: shell, args: ["-lc", command] };
+}
+function launchEnv() {
+  const env = { ...process.env };
+  delete env.FORCE_COLOR;
+  if (env.TERM === void 0 || env.TERM === "" || env.TERM === "dumb") env.TERM = "xterm-256color";
+  if (env.COLORTERM === void 0 || env.COLORTERM === "") env.COLORTERM = "truecolor";
+  return env;
+}
+var PTY_PREAMBLE = /^\^D\x08\x08/;
+function stripPtyPreamble(chunk) {
+  return chunk.replace(PTY_PREAMBLE, "");
 }
 function killTree(id, signal) {
   const child = children.get(id);
@@ -2688,11 +2711,15 @@ function startRun(config, settingsShell, root) {
   };
   processes.set(id, record);
   buffers.set(id, { chunks: [], retainedBytes: 0, chars: 0, text: "" });
+  const shell = shellPath(settingsShell);
+  const spec = launchSpec(shell, config.command);
   let child;
   try {
-    child = spawn3(shellPath(settingsShell), ["-lc", config.command], {
+    child = spawn3(spec.file, spec.args, {
       cwd: record.cwd,
-      env: { ...process.env, FORCE_COLOR: "0" },
+      env: launchEnv(),
+      // stdin 必须是 ignore：关掉它 macOS 的 script 会挂在等待输入上，
+      // 用管道又会因为不是 tty 而直接报 tcgetattr 失败退出
       stdio: ["ignore", "pipe", "pipe"],
       // 独立进程组：停止时才能连同 shell fork 出的服务进程一起终止
       detached: process.platform !== "win32"
@@ -2706,8 +2733,14 @@ function startRun(config, settingsShell, root) {
   children.set(id, child);
   child.stdout?.setEncoding("utf8");
   child.stderr?.setEncoding("utf8");
-  child.stdout?.on("data", (chunk) => appendOutput(id, chunk));
-  child.stderr?.on("data", (chunk) => appendOutput(id, chunk));
+  let firstChunk = true;
+  const write = (chunk) => {
+    const text = firstChunk ? stripPtyPreamble(chunk) : chunk;
+    firstChunk = false;
+    if (text !== "") appendOutput(id, text);
+  };
+  child.stdout?.on("data", write);
+  child.stderr?.on("data", write);
   const failStream = (error) => {
     console.error("[dsh-ide] \u8FD0\u884C\u5B9E\u4F8B\u8F93\u51FA\u6D41\u5F02\u5E38:", id, error);
     appendOutput(id, `

@@ -104,13 +104,21 @@ async function load(root: string): Promise<void> {
 }
 
 /**
- * 重读所有正在被界面显示的目录。
+ * 重读所有正在被界面显示的仓库。
  *
- * 只遍历有引用的目录，不遍历读过的全部：侧边栏滚过很多项目后缓存会攒下十几条，
- * 每次写操作都把它们全重读一遍，代价与界面上真正可见的内容无关。
+ * 两层过滤：
+ * - 只遍历有引用的目录，不遍历读过的全部——侧边栏滚过很多项目后缓存会攒下十几条，
+ *   每次写操作都把它们全重读一遍，代价与界面上真正可见的内容无关；
+ * - 跳过已知不是仓库的（摘要为 null）：侧边栏里还有纯分组节点（`ai`、`self` 这类
+ *   没有 .git 的上级目录），每次都去问一遍会稳定打出一串 `GIT_NOT_REPOSITORY`。
+ *   这类目录后来被 `git init` 的情况由后台探测发现。
  */
 function reloadAll(): void {
-  for (const root of refCounts.keys()) void load(root)
+  for (const [root, summary] of summaries) {
+    if (summary === null || !refCounts.has(root)) continue
+
+    void load(root)
+  }
 }
 
 // 写操作与自动 fetch 都走这条广播；模块级的失效只需挂一次

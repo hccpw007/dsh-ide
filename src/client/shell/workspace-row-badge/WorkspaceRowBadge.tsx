@@ -53,7 +53,9 @@ export function WorkspaceRowBadge({ path, t }: WorkspaceRowBadgeProps): React.Re
   if (ahead === 0 && behind === 0 && !pendingCommit) return null
 
   return (
-    <span className="flex shrink-0 items-center gap-0.5 pl-1 text-[11px] leading-none">
+    // inline-flex：这个名字元素里还跟着别的插件挂的 `::after` 计数，
+    // 用块级 flex 会把标记和它一起挤到下一行
+    <span className="inline-flex shrink-0 items-center gap-1 align-middle text-[11px] leading-none">
       {behind > 0 && (
         <span title={text.pull(behind)} className="flex items-center text-[color:var(--ide-ws-pull)]">
           {updateIcon(12, 1.5)}

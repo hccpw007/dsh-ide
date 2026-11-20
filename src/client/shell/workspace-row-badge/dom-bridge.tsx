@@ -26,6 +26,8 @@ const ROW_SELECTOR = '[data-row-key^="workspace:"]'
 const BADGE_ATTRIBUTE = 'data-dsh-ide-workspace-badge'
 /** 名字容器：宿主用 CSS Modules，类名带构建期哈希，只能按原名后缀匹配。 */
 const TEXT_SELECTOR = '[class*="projectText"]'
+/** 名字文本本身；标记要接在它后面，才是紧跟文件夹名而不是贴到行右端。 */
+const TITLE_SELECTOR = '[class*="title"]'
 
 /** 每行挂着一个独立的 React 根；卸载时逐个释放。 */
 const roots = new Map<Element, Root>()
@@ -82,20 +84,25 @@ function mountRow(ctx: PluginContext, row: Element, t: Translate): void {
 
   if (path === '') return
 
-  // 名字容器后面紧接标记；容器不存在（宿主改版）时退回到行内追加，仍能显示
-  const text = row.querySelector(TEXT_SELECTOR)
+  /*
+   * 标记放进名字元素**内部**末尾，而不是元素后面。
+   *
+   * 侧边栏那个「（1）」是别的插件挂在名字元素上的 `::after`（类名带
+   * `aio-workspace-count`，计数在 data 属性里），伪元素永远渲染在元素内部最后。
+   * 标记只有作为名字元素的子节点，才会排在它前面：`dsh-ide ↗2 （1）`；
+   * 放在元素后面只会跑到数字右边，还会被名字的 `flex: 1` 一路推到行尾。
+   *
+   * 名字本身带 `white-space: nowrap` 与 `text-overflow: ellipsis`，标记作为行内
+   * 元素跟着文本走，名字过长时仍按原有的省略号截断，不会撑破侧边栏。
+   */
+  const title = row.querySelector(TITLE_SELECTOR) ?? row.querySelector(TEXT_SELECTOR)
 
-  if (text === null) return
+  if (title === null) return
 
   const host = document.createElement('span')
   host.setAttribute(BADGE_ATTRIBUTE, '')
 
-  /*
-   * 名字容器是 `flex: 1` 的纵向容器：直接插进去会落到名字下一行。
-   * 插到它后面再让它按内容收缩，标记才会紧贴文件夹名，同时空白仍由这一行吸收点击。
-   */
-  text.insertAdjacentElement('afterend', host)
-  ;(text as HTMLElement).style.flex = '0 1 auto'
+  title.insertAdjacentElement('beforeend', host)
 
   const root = createRoot(host)
 

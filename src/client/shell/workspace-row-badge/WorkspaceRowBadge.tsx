@@ -54,8 +54,9 @@ export function WorkspaceRowBadge({ path, t }: WorkspaceRowBadgeProps): React.Re
 
   return (
     // inline-flex：这个名字元素里还跟着别的插件挂的 `::after` 计数，
-    // 用块级 flex 会把标记和它一起挤到下一行
-    <span className="inline-flex shrink-0 items-center gap-1 align-middle text-[11px] leading-none">
+    // 用块级 flex 会把标记和它一起挤到下一行。
+    // -mr-px 抵掉那个伪元素自带的 1px 左边距，数字才不至于和箭头数量拉开距离
+    <span className="inline-flex shrink-0 items-center gap-0.5 -mr-px align-middle text-[11px] leading-none">
       {behind > 0 && (
         <span title={text.pull(behind)} className="flex items-center text-[color:var(--ide-ws-pull)]">
           {updateIcon(12, 1.5)}

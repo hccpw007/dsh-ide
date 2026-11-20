@@ -16,7 +16,7 @@ import { asTerminalRemote, setTerminalRemote } from '../common/terminal-remote'
 import { registry } from './features/registry'
 import { bindComposerMention } from './shell/composer-mention'
 import { registerComposerBranch } from './shell/composer-branch'
-import { registerSidebarGitBadge } from './shell/sidebar-git-badge'
+import { registerWorkspaceRowBadge } from './shell/workspace-row-badge'
 import { registerIdePopup } from './shell/ide-popup'
 import { registerIdeSettings } from './shell/ide-settings'
 import { bindSessionSource, readSessionId } from './shell/session-cwd'
@@ -484,8 +484,8 @@ const plugin: ClientPlugin = {
     // 聊天输入行的分支名称：与 IDE 顶部菜单同源，点击弹出分支选择弹窗
     registerComposerBranch(ctx, t)
 
-    // 侧边栏会话行尾：显示该会话所在目录的同步状态，不打开 IDE 也能看出谁没同步
-    registerSidebarGitBadge(ctx, LOCALE_NAMESPACE)
+    // 侧边栏工作区（文件夹）行尾：显示该目录的同步状态，不打开 IDE 也能看出谁没同步
+    registerWorkspaceRowBadge(ctx, t)
 
     // 设置页的 IDE 分区：弹窗按钮显隐、同一工作空间是否共用同一个 IDE
     registerIdeSettings(ctx, t)

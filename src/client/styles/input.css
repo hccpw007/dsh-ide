@@ -704,3 +704,23 @@ html[data-ds-theme-source='dark'] .dsh-ide-root:not([data-ide-theme='light']) {
 .cm-merge-mark-top { border-top: 1px dashed var(--ide-merge-frame); }
 
 .cm-merge-mark-bottom { border-bottom: 1px dashed var(--ide-merge-frame); }
+
+/*
+ * 侧边栏工作区行的 Git 同步标记。
+ *
+ * 宿主侧边栏不在 `.dsh-ide-root` 里面，IDE 那套深色取值的作用域覆盖不到它：
+ * 直接用 `--ide-vcs-*` 在深色背景上会取到浅色主题的深绿，箭头几乎看不见。
+ * 因此标记节点自备一套取值，按宿主的两个深色标记切换。
+ */
+[data-dsh-ide-workspace-badge] {
+  --ide-ws-pull: #3574f0;
+  --ide-ws-push: #067d17;
+  --ide-ws-pending: #0033b3;
+}
+
+body[data-ds-dark-theme] [data-dsh-ide-workspace-badge],
+html[data-ds-theme-source='dark'] [data-dsh-ide-workspace-badge] {
+  --ide-ws-pull: #548af7;
+  --ide-ws-push: #73bd79;
+  --ide-ws-pending: #70aeff;
+}

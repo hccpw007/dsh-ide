@@ -25,11 +25,17 @@ const TICK_MS = 15_000
 /** 关掉自动 fetch 或确认不是仓库时，status 探测的最小间隔。 */
 const IDLE_STATUS_INTERVAL_MS = 5 * 60_000
 
+/**
+ * 只有概览型订阅者（侧边栏标记）时的探测间隔。
+ *
+ * 这类订阅者可能同时列出十几个目录，每个目录都按 15 秒探测会把 git 子进程铺满
+ * 整个前台时间片；它们显示的是「有没有同步」这种分钟级信息，一分钟足够。
+ * 一旦同一目录上挂了工作台，间隔会自动回到 15 秒——那才是用户在盯着的界面。
+ */
+const PROBE_INTERVAL_MS = 60_000
+
 /** 失败退避的最大倍数。 */
 const MAX_BACKOFF = 8
-
-/** 设置不可用时的 fetch 间隔（秒）。 */
-const FALLBACK_FETCH_SECONDS = 60
 
 /**
  * 一个关心某工作区 Git 变化的宿主。
@@ -38,10 +44,24 @@ const FALLBACK_FETCH_SECONDS = 60
  * 所以这里不规定怎么刷，只由宿主在 `onChanged` 里自己决定。
  */
 export interface WorkspaceSyncHost {
-  /** 自动 fetch 间隔（秒）；0 表示只在切回前台时探测。 */
+  /** 自动 fetch 间隔（秒）；0 表示不抓远端。 */
   autoFetchSeconds(): number
   /** 引用或工作区状态可能变了；宿主自行决定通知哪些订阅者。 */
   onChanged(): void
+  /**
+   * 是否允许本宿主触发自动 fetch；默认允许。
+   *
+   * 侧边栏一类的「概览型」订阅者设 false：它们只关心状态显示，为了看一眼箭头
+   * 就让每个列出的目录都定时抓远端，代价远超收益。
+   */
+  fetch?: boolean
+  /**
+   * 即使不 fetch 也需要按常规节奏探测状态；默认 false。
+   *
+   * 概览型订阅者要设 true，否则「没有工作台打开的工作区」会被当成空闲降到五分钟
+   * 一次，侧边栏上的标记会长时间停在旧值。
+   */
+  probe?: boolean
 }
 
 /** 一个工作区的探测状态；同一 root 的多个宿主共用一份。 */
@@ -118,14 +138,50 @@ function notifyHosts(bucket: WorkspaceBucket): void {
 /**
  * 读某个桶的 fetch 间隔（秒）。
  *
- * 同一工作区的宿主读的是同一份设置，取第一个即可；全部卸载后调用方已不再遍历它。
+ * 只统计允许 fetch 的宿主：概览型宿主固定在 0，若不排除会把真正要抓远端的那一方
+ * 的间隔拉低。它们读的是同一份设置，取最大值只是为了避免顺序依赖。
  * @param bucket 工作区桶
- * @returns 间隔秒数
+ * @returns 间隔秒数；0 表示这个工作区不抓远端
  */
 function fetchIntervalOf(bucket: WorkspaceBucket): number {
-  const host = bucket.hosts.values().next().value
+  let interval = 0
 
-  return host === undefined ? FALLBACK_FETCH_SECONDS : Math.max(host.autoFetchSeconds(), 0)
+  for (const host of bucket.hosts) {
+    if (host.fetch === false) continue
+
+    interval = Math.max(interval, Math.max(host.autoFetchSeconds(), 0))
+  }
+
+  return interval
+}
+
+/**
+ * 桶里是否有宿主要求按常规节奏探测状态。
+ * @param bucket 工作区桶
+ * @returns 有任一宿主设了 probe 时为 true
+ */
+function wantsProbe(bucket: WorkspaceBucket): boolean {
+  for (const host of bucket.hosts) {
+    if (host.probe === true) return true
+  }
+
+  return false
+}
+
+/**
+ * 这个工作区要不要自动 fetch。
+ *
+ * 桶里任一宿主需要 fetch 就 fetch：工作台通常就挂在同一工作区上，它要的是引用
+ * 也有更新；纯概览型的宿主不会把别人的 fetch 关掉。
+ * @param bucket 工作区桶
+ * @returns 是否需要 fetch
+ */
+function shouldFetch(bucket: WorkspaceBucket): boolean {
+  for (const host of bucket.hosts) {
+    if (host.fetch !== false) return true
+  }
+
+  return false
 }
 
 /**
@@ -135,8 +191,13 @@ function fetchIntervalOf(bucket: WorkspaceBucket): number {
 async function syncBucket(bucket: WorkspaceBucket): Promise<void> {
   const now = Date.now()
   const configured = fetchIntervalOf(bucket)
+  const fetchAllowed = shouldFetch(bucket)
 
-  if (configured > 0 && now - bucket.lastFetchAt >= configured * 1000 * Math.min(2 ** bucket.failures, MAX_BACKOFF)) {
+  if (
+    fetchAllowed &&
+    configured > 0 &&
+    now - bucket.lastFetchAt >= configured * 1000 * Math.min(2 ** bucket.failures, MAX_BACKOFF)
+  ) {
     bucket.lastFetchAt = now
 
     const fetched = await fetchAll(bucket.root)
@@ -153,10 +214,15 @@ async function syncBucket(bucket: WorkspaceBucket): Promise<void> {
     }
   }
 
-  // status 探测的节奏：关闭自动 fetch 或确认不是仓库时降到五分钟一次，
-  // 连续失败同样退避；否则每个周期一次
-  const idle = configured === 0 || !bucket.wasRepository
-  const intervalMs = idle ? IDLE_STATUS_INTERVAL_MS : TICK_MS
+  /*
+   * status 探测的节奏：确认不是仓库时降到五分钟一次；仓库上只要有宿主要求探测
+   * 就按常规节奏走（概览型订阅者靠这一条维持标记的时效），否则关闭自动 fetch 的
+   * 工作区降到五分钟。连续失败同样退避。
+   */
+  const probing = wantsProbe(bucket)
+  const idle = !bucket.wasRepository || (configured === 0 && !probing)
+  // 没有宿主抓远端、但有概览订阅者时用较慢的探测节奏；工作台在场则保持 15 秒
+  const intervalMs = idle ? IDLE_STATUS_INTERVAL_MS : configured === 0 && probing ? PROBE_INTERVAL_MS : TICK_MS
   const backoff = Math.min(2 ** bucket.statusFailures, MAX_BACKOFF)
 
   if (now - bucket.lastStatusAt < intervalMs * backoff) return

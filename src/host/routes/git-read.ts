@@ -26,6 +26,7 @@ import {
   parseRefList,
   parseStashes,
   parseStatus,
+  withoutSystemFiles,
 } from './git-parse'
 
 /** 差异文本的读取上限；超过它只展示大小，不在面板里塞几百 MB 的文本。 */
@@ -75,7 +76,15 @@ export const READ_METHODS: Record<string, (repo: string, body: Record<string, un
     return {
       branch,
       headShort: headResult.code === 0 ? headResult.stdout.trim() : '',
-      ...parseStatus(statusResult.stdout),
+      /**
+       * 系统文件（`.DS_Store`、`._*`、`Thumbs.db`…）在软件层面无条件忽略。
+       *
+       * 已提交过 `.DS_Store` 的仓库同样适用：用户要的是「不管什么项目、仓库有没有规则
+       * 都默认忽略」，因此四组变更一律过滤，而不是只过滤未跟踪那组。这样它们不会出现在
+       * Local Changes，也不会让待提交标记与同步指纹亮起来；项目树一侧按同一份判定
+       * （`common/system-files`）把它们当忽略项收起。
+       */
+      ...withoutSystemFiles(parseStatus(statusResult.stdout)),
       // 目录条目以 / 结尾，客户端据此做前缀匹配
       ignored: ignoredResult.stdout.split('\0').filter((path) => path !== ''),
     }

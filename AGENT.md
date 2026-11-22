@@ -94,6 +94,22 @@ Git 数据在多处显示（顶部工具栏分支格、对话输入框分支控�
 判断外部改动的指纹（`background-sync` 的 `signatureOf`）必须包含上游偏离数量：远端
 引用变化不会改动工作区里的任何字节，只看变更列表发现不了，同步箭头会永远停在旧值。
 
+### 系统文件：软件层面默认忽略
+
+macOS 的 `.DS_Store` / `._*`、Windows 的 `Thumbs.db` / `Desktop.ini` 等由操作系统自己
+生成，不属于任何项目的内容。工作台按用户要求**不依赖仓库的 .gitignore**统一忽略：
+
+- 判定只有一处：`common/system-files` 的 `isSystemFile()`，宿主与客户端都必须用它，
+  不得各写一套正则或名单；
+- 宿主侧 `git-read` 的 `status` 用 `git-parse` 的 `withoutSystemFiles()` 过滤四组变更，
+  因此它们不进 Local Changes，也不让待提交标记、同步指纹亮起；已提交过 `.DS_Store`
+  的仓库同样过滤（用户要的是「不管什么项目都默认忽略」）；
+- 客户端 `project-tree` 的 `useIsIgnored` 直接把它并进忽略判定，于是项目树默认收起、
+  显示模式下灰显，与真写了 .gitignore 规则的路径表现一致；
+- `search-service` 的遍历同样跳过它们，搜索结果里不出现。
+
+新增系统文件名只需改 `common/system-files` 的名单，不许在调用点各自加特例。
+
 ### 唯一的例外：侧边栏工作区行
 
 宿主的工作区（文件夹）行 `ProjectRow` **没有**内容插槽，只向下传 `contextMenu.button`
@@ -144,7 +160,7 @@ src/
 │   ├── shell/                外壳：契约、注册表、布局、四区组件、服务总线
 │   ├── features/             各功能，每个目录自包含
 │   └── styles/input.css      Tailwind 入口
-├── common/                   跨层纯逻辑（cn、locale、http-route/body、api、terminal-remote、terminal-theme、split-handle）
+├── common/                   跨层纯逻辑（cn、locale、http-route/body、api、system-files、terminal-remote、terminal-theme、split-handle）
 └── types/                    宿主 API 与资源模块的类型声明
 ```
 

@@ -6,6 +6,7 @@
  */
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 
+import { isSystemFile } from '../../../common/system-files'
 import type { IdeServices } from '../../shell/contract'
 
 import { GIT_METADATA_DIRECTORY } from './data'
@@ -53,6 +54,10 @@ export interface IgnoredMatch {
  * 忽略集合里文件与目录混在一起（目录带尾斜杠），这里先拆成两类再判断，
  * 避免每次判定都遍历全部条目。`.git` 不在 .gitignore 里，但按「永远忽略」处理，
  * 这样它在显示模式下也会和忽略项一样灰显。
+ *
+ * 系统文件（`.DS_Store`、`._*`、`Thumbs.db`…）同样按「永远忽略」处理：用户要的是
+ * 不管什么项目、仓库有没有规则都默认忽略，因此判定不看仓库自己的 .gitignore，
+ * 与宿主侧过滤变更列表用的是同一份规则（`common/system-files`）。
  * @param services 服务总线
  * @returns 就绪标志与判断函数
  */
@@ -76,6 +81,7 @@ export function useIsIgnored(services: IdeServices): IgnoredMatch {
     (path: string): boolean =>
       path === GIT_METADATA_DIRECTORY ||
       path.startsWith(`${GIT_METADATA_DIRECTORY}/`) ||
+      isSystemFile(path) ||
       matcher.files.has(path) ||
       matcher.directories.some((directory) => path === directory || path.startsWith(`${directory}/`)),
     [matcher],

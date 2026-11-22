@@ -13,6 +13,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 
 import { compileSafeRegex } from '../../common/safe-regex'
+import { isSystemFile } from '../../common/system-files'
 import { resolveWithin } from './workspace'
 
 /** 单次递归遍历的文件上限，超出即停并标记截断。 */
@@ -327,7 +328,7 @@ export async function walkFiles(
         continue
       }
 
-      if (!dirent.isFile() || isExcluded(child, excludes)) continue
+      if (!dirent.isFile() || isExcluded(child, excludes) || isSystemFile(child)) continue
 
       files.push(child)
 

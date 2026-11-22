@@ -4,6 +4,7 @@
  * Git 的输出是文本协议：`status --porcelain=v1 -z` 用 NUL 分隔记录，`log` 用
  * `\x1f` / `\x1e` 分隔字段与记录。把解析集中在这里，方法表只关心调用与结果形状。
  */
+import { isSystemFile } from '../../common/system-files'
 import { GitError, assertRef } from '../services/git-service'
 
 /** 工作区中的一个变更。 */
@@ -206,6 +207,26 @@ export function parseStatus(text: string): ParsedStatus {
   }
 
   return result
+}
+
+/**
+ * 去掉状态里的系统文件条目。
+ *
+ * 已提交过 `.DS_Store` 的仓库同样适用：用户要的是「不管什么项目、仓库有没有规则都
+ * 默认忽略」，因此四组变更一律过滤，而不是只过滤未跟踪那组。
+ * @param status 解析后的状态
+ * @returns 过滤后的状态；上游偏离信息原样保留
+ */
+export function withoutSystemFiles(status: ParsedStatus): ParsedStatus {
+  const keep = (items: StatusItem[]): StatusItem[] => items.filter((item) => !isSystemFile(item.path))
+
+  return {
+    staged: keep(status.staged),
+    unstaged: keep(status.unstaged),
+    untracked: keep(status.untracked),
+    conflicted: keep(status.conflicted),
+    ...(status.upstream === undefined ? {} : { upstream: status.upstream }),
+  }
 }
 
 /**

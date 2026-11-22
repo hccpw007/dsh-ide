@@ -860,6 +860,28 @@ async function deleteEntry(root, input) {
 // src/host/services/search-service.ts
 import { readdir as readdir2, readFile as readFile3, stat as stat4 } from "node:fs/promises";
 import path4 from "node:path";
+
+// src/common/system-files.ts
+var SYSTEM_FILE_NAMES = /* @__PURE__ */ new Set([
+  // macOS：Finder 的目录视图设置、卷图标、Spotlight 与 Time Machine 的索引目录
+  ".ds_store",
+  ".volumeicon.icns",
+  ".spotlight-v100",
+  ".trashes",
+  ".fseventsd",
+  ".temporaryitems",
+  // Windows：图片目录的缩略图缓存与目录的显示设置
+  "thumbs.db",
+  "ehthumbs.db",
+  "desktop.ini"
+]);
+var APPLE_DOUBLE_PREFIX = "._";
+function isSystemFile(relativePath) {
+  const name = relativePath.slice(relativePath.lastIndexOf("/") + 1).toLowerCase();
+  return SYSTEM_FILE_NAMES.has(name) || name.startsWith(APPLE_DOUBLE_PREFIX);
+}
+
+// src/host/services/search-service.ts
 var MAX_WALK_FILES = 2e4;
 var MAX_WALK_DIRECTORIES = 5e3;
 var MAX_SEARCH_FILE_BYTES = 1024 * 1024;
@@ -970,7 +992,7 @@ async function walkFiles(root, excludes, signal) {
         pending.push(child);
         continue;
       }
-      if (!dirent.isFile() || isExcluded(child, excludes)) continue;
+      if (!dirent.isFile() || isExcluded(child, excludes) || isSystemFile(child)) continue;
       files.push(child);
       if (files.length >= MAX_WALK_FILES) return { files, truncated: true };
     }
@@ -1641,6 +1663,16 @@ function parseStatus(text) {
   }
   return result;
 }
+function withoutSystemFiles(status) {
+  const keep = (items) => items.filter((item) => !isSystemFile(item.path));
+  return {
+    staged: keep(status.staged),
+    unstaged: keep(status.unstaged),
+    untracked: keep(status.untracked),
+    conflicted: keep(status.conflicted),
+    ...status.upstream === void 0 ? {} : { upstream: status.upstream }
+  };
+}
 function parseCommit(record) {
   const fields = record.split("");
   return {
@@ -1775,7 +1807,15 @@ var READ_METHODS = {
     return {
       branch,
       headShort: headResult.code === 0 ? headResult.stdout.trim() : "",
-      ...parseStatus(statusResult.stdout),
+      /**
+       * 系统文件（`.DS_Store`、`._*`、`Thumbs.db`…）在软件层面无条件忽略。
+       *
+       * 已提交过 `.DS_Store` 的仓库同样适用：用户要的是「不管什么项目、仓库有没有规则
+       * 都默认忽略」，因此四组变更一律过滤，而不是只过滤未跟踪那组。这样它们不会出现在
+       * Local Changes，也不会让待提交标记与同步指纹亮起来；项目树一侧按同一份判定
+       * （`common/system-files`）把它们当忽略项收起。
+       */
+      ...withoutSystemFiles(parseStatus(statusResult.stdout)),
       // 目录条目以 / 结尾，客户端据此做前缀匹配
       ignored: ignoredResult.stdout.split("\0").filter((path8) => path8 !== "")
     };

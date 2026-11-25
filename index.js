@@ -1766,6 +1766,19 @@ function parseRefList(text, remote = false) {
     return { name: name ?? "", hash: hash ?? "", subject: subject.join(" ") };
   }).filter((entry) => !remote || entry.name.includes("/") && !entry.name.endsWith("/HEAD"));
 }
+function parseRemotes(text) {
+  const remotes = /* @__PURE__ */ new Map();
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed === "") continue;
+    const match = /^(?<name>\S+)\t(?<url>.*) \((?:fetch|push)\)$/u.exec(trimmed);
+    if (match?.groups === void 0) continue;
+    const name = match.groups.name ?? "";
+    if (name === "" || remotes.has(name)) continue;
+    remotes.set(name, { name, url: match.groups.url ?? "" });
+  }
+  return [...remotes.values()];
+}
 function parseStashes(text) {
   return text.split("\n").map((line) => line.trim()).filter((line) => line !== "").map((line) => {
     const [selector, subject, date, hash] = line.split("");
@@ -2094,6 +2107,16 @@ var READ_METHODS = {
     };
   },
   /**
+   * 已配置的远端与地址。
+   *
+   * Remotes 页签据此渲染列表；远端改名或改地址后重读即可，不需要再跑一次
+   * `git remote -v`。读取失败按空列表返回——没配远端是正常状态，不该弹错误。
+   */
+  async remotes(repo) {
+    const result = await execGit(repo, ["remote", "-v"], { allowFailure: true });
+    return { remotes: result.code === 0 ? parseRemotes(result.stdout) : [] };
+  },
+  /**
    * 仓库全部提交的作者，按提交数从多到少排列。
    *
    * User 过滤菜单的候选来源：提交列表是分页加载的，只从已加载的提交里取作者会
@@ -2263,6 +2286,44 @@ var WRITE_METHODS = {
     const remote = assertRef(bodyString(body, "remote"), "Remote name");
     const branch = assertRef(bodyString(body, "branch"), "Branch name");
     return run(repo, ["push", remote, "--delete", branch], NETWORK_TIMEOUT);
+  },
+  /**
+   * 新增一个远端。
+   *
+   * 与 `defineRemote` 分开是因为语义不同：Remotes 页签点 + 是「新增」，同名远端
+   * 必须报错让用户改名，不能悄悄改写已有远端的地址。
+   */
+  async remoteAdd(repo, body) {
+    const name = assertRef(bodyString(body, "name"), "Remote name");
+    const url = bodyString(body, "url").trim();
+    if (url === "") throw new GitError("GIT_FAILED", "A remote URL is required");
+    return run(repo, ["remote", "add", "--", name, url]);
+  },
+  /** 改写已有远端的地址。 */
+  async remoteSetUrl(repo, body) {
+    const name = assertRef(bodyString(body, "name"), "Remote name");
+    const url = bodyString(body, "url").trim();
+    if (url === "") throw new GitError("GIT_FAILED", "A remote URL is required");
+    return run(repo, ["remote", "set-url", "--", name, url]);
+  },
+  /**
+   * 重命名远端。
+   *
+   * git 同时改写远端跟踪引用的前缀与相关分支的 `branch.<name>.remote`，因此本地
+   * 分支的上游不会断。
+   */
+  async remoteRename(repo, body) {
+    return run(repo, [
+      "remote",
+      "rename",
+      "--",
+      assertRef(bodyString(body, "from"), "Remote name"),
+      assertRef(bodyString(body, "to"), "New remote name")
+    ]);
+  },
+  /** 移除远端配置；远端服务器上的分支不受影响。 */
+  async remoteRemove(repo, body) {
+    return run(repo, ["remote", "remove", "--", assertRef(bodyString(body, "name"), "Remote name")]);
   },
   /** 重命名分支。 */
   async renameBranch(repo, body) {

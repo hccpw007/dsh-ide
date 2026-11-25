@@ -4,8 +4,8 @@
  * 顶部是 IDEA 风格的工具窗口头：左侧标题 Git、固定页签、页签操作与右侧的
  * 更多/最小化按钮。面板自身渲染头部，因此外壳的默认标题栏对它隐藏。
  *
- * 页签分两类：固定页签常驻（Local Changes / Shelf / Log / Console）且不可关闭；
- * 历史页签由顶部 Show History 按文件打开，标题形如 `History: README.md`，可关闭。
+ * 页签分两类：固定页签常驻（Local Changes / Shelf / Log / Console / Remotes）且不可
+ * 关闭；历史页签由顶部 Show History 按文件打开，标题形如 `History: README.md`，可关闭。
  *
  * 打开面板时的默认页签：有该会话的页签记忆就沿用；没有记忆时按变更状态决定——
  * 有待提交的文件（含未跟踪文件）停在 Local Changes，没有则停在 Log。
@@ -31,20 +31,22 @@ import { LocalChanges } from './LocalChanges'
 import { subscribeLogFocus, takeLogFocus } from './log-focus'
 import { LogTab } from './LogTab'
 import { ContextMenu, type MenuItem, type MenuState } from './menu'
+import { RemotesTab } from './RemotesTab'
 import { ShelfTab } from './ShelfTab'
 
 /** 固定页签标识。 */
-export type GitTab = 'local' | 'shelf' | 'log' | 'console'
+export type GitTab = 'local' | 'shelf' | 'log' | 'console' | 'remotes'
 
 /** 历史页签标识前缀；标识本身是 `history:<相对路径>`。 */
 const HISTORY_PREFIX = 'history:'
 
-/** 常驻页签，按 IDEA 的 Git 窗口顺序排列。 */
+/** 常驻页签，按 IDEA 的 Git 窗口顺序排列；Remotes 排在最后，用于管理远端配置。 */
 const PINNED_TABS: { id: GitTab; label: string }[] = [
   { id: 'local', label: 'tabLocal' },
   { id: 'shelf', label: 'tabShelf' },
   { id: 'log', label: 'tabLog' },
   { id: 'console', label: 'tabConsole' },
+  { id: 'remotes', label: 'tabRemotes' },
 ]
 
 /**
@@ -465,6 +467,7 @@ export function GitPanel({ t, rootT, sessionId, services }: FeatureViewProps): R
                   />
                 )}
                 {tab.id === 'console' && <ConsoleTab t={t} services={services} />}
+                {tab.id === 'remotes' && <RemotesTab t={t} services={services} root={root} />}
                 {tab.path !== undefined && (
                   // 历史页签按路径区分：切换页签即换一份历史，key 让状态不串到另一个文件
                   <HistoryTab

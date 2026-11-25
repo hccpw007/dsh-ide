@@ -22,6 +22,8 @@ const ENGLISH: Record<string, string> = {
   tabConsole: 'Console',
   // 面板页签：搁置的改动
   tabShelf: 'Shelf',
+  // 面板页签：远端配置管理
+  tabRemotes: 'Remotes',
 
   // 关闭当前面板
   closePanel: 'Close',
@@ -567,6 +569,38 @@ const ENGLISH: Record<string, string> = {
   defineRemoteUrl: 'URL:',
   // Define Remote 对话框：保存后是否立即拉取该远端
   defineRemoteFetch: 'Fetch remote',
+
+  // Remotes 页签：表头 Name 列
+  remoteNameColumn: 'Name',
+  // Remotes 页签：表头 URL 列
+  remoteUrlColumn: 'URL',
+  // Remotes 页签：没有配置任何远端时的空态
+  remotesEmpty: 'No remotes configured',
+  // Remotes 页签：新增远端
+  remoteAdd: 'Add Remote',
+  // Remotes 页签图标条：移除选中远端
+  remoteRemove: 'Remove Remote',
+  // Remotes 页签图标条：编辑选中远端
+  remoteEdit: 'Edit Remote',
+  // Remotes 页签：未选中远端时提示先选中才能移除或编辑
+  selectRemoteFirst: 'Select a remote first',
+  // 移除远端确认框正文；{name} 是被移除的远端名
+  remoteRemoveConfirm:
+    "Remote '{name}' will be removed from this repository. Branches on the remote server are not affected.",
+  // 右下角提示：远端已移除
+  remoteRemoved: 'Remote removed',
+  // Add / Edit Remote 对话框标题：新增
+  remoteAddTitle: 'Add Remote',
+  // Add / Edit Remote 对话框标题：编辑
+  remoteEditTitle: 'Edit Remote',
+  // Add / Edit Remote 对话框：远端名字段
+  remoteNameLabel: 'Name:',
+  // Add / Edit Remote 对话框：远端地址字段
+  remoteUrlLabel: 'URL:',
+  // Add / Edit Remote 对话框：远端名为空
+  remoteNameRequired: 'A remote name is required',
+  // Add / Edit Remote 对话框：远端地址为空
+  remoteUrlRequired: 'A remote URL is required',
 
   // Commit 弹窗标题
   commitDialogTitle: 'Commit Changes',

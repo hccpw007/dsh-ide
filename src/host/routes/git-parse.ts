@@ -459,6 +459,43 @@ export function parseRefList(text: string, remote = false): RefEntry[] {
     .filter((entry) => !remote || (entry.name.includes('/') && !entry.name.endsWith('/HEAD')))
 }
 
+/** 一个已配置远端。 */
+export interface RemoteEntry {
+  /** 远端名，如 `origin`。 */
+  name: string
+  /** 远端地址；同一远端配了多个地址时只取第一个。 */
+  url: string
+}
+
+/**
+ * 解析 `git remote -v` 的输出。
+ *
+ * 每行形如 `<name>\t<url> (fetch)`；同一远端会同时出现 fetch 与 push 两行（地址通常
+ * 相同），配了多个地址时还会更多。界面上一个远端只占一行，因此按名字去重并保留先出现
+ * 的地址——`git remote -v` 先输出 fetch，未单独配置 pushurl 时两者本就一致。
+ * @param text 标准输出
+ * @returns 按 git 输出顺序排列的远端列表
+ */
+export function parseRemotes(text: string): RemoteEntry[] {
+  const remotes = new Map<string, RemoteEntry>()
+
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (trimmed === '') continue
+
+    // 地址本身可能含空格（本地路径形式），因此从右侧切出 `(fetch)` / `(push)` 标记
+    const match = /^(?<name>\S+)\t(?<url>.*) \((?:fetch|push)\)$/u.exec(trimmed)
+    if (match?.groups === undefined) continue
+
+    const name = match.groups.name ?? ''
+    if (name === '' || remotes.has(name)) continue
+
+    remotes.set(name, { name, url: match.groups.url ?? '' })
+  }
+
+  return [...remotes.values()]
+}
+
 /** 一条搁置记录。 */
 export interface StashEntry {
   /** reflog 选择符，如 `stash@{0}`，同时是后续操作的定位串。 */

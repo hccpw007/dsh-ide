@@ -24,6 +24,7 @@ import {
   parseNameStatus,
   parseNumstat,
   parseRefList,
+  parseRemotes,
   parseStashes,
   parseStatus,
   withoutSystemFiles,
@@ -413,6 +414,18 @@ export const READ_METHODS: Record<string, (repo: string, body: Record<string, un
       remote: parseRefList(remote.stdout, true),
       tags: parseRefList(tags.stdout),
     }
+  },
+
+  /**
+   * 已配置的远端与地址。
+   *
+   * Remotes 页签据此渲染列表；远端改名或改地址后重读即可，不需要再跑一次
+   * `git remote -v`。读取失败按空列表返回——没配远端是正常状态，不该弹错误。
+   */
+  async remotes(repo) {
+    const result = await execGit(repo, ['remote', '-v'], { allowFailure: true })
+
+    return { remotes: result.code === 0 ? parseRemotes(result.stdout) : [] }
   },
 
   /**

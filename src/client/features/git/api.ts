@@ -300,6 +300,39 @@ export function readRefs(cwd: string): Promise<ApiResult<GitRefs>> {
   return call<GitRefs>('branches', cwd)
 }
 
+/** 一个已配置的远端。 */
+export interface GitRemote {
+  /** 远端名，如 `origin`。 */
+  name: string
+  /** 远端地址。 */
+  url: string
+}
+
+/** 读取已配置的远端与地址；Remotes 页签用它渲染列表。 */
+export function readRemotes(cwd: string): Promise<ApiResult<{ remotes: GitRemote[] }>> {
+  return call<{ remotes: GitRemote[] }>('remotes', cwd)
+}
+
+/** 新增远端；名字重复时由 git 报错，不覆盖已有配置。 */
+export function addRemote(cwd: string, name: string, url: string): Promise<ApiResult<GitRunOutput>> {
+  return callWrite('remoteAdd', cwd, { name, url })
+}
+
+/** 改写已有远端的地址。 */
+export function setRemoteUrl(cwd: string, name: string, url: string): Promise<ApiResult<GitRunOutput>> {
+  return callWrite('remoteSetUrl', cwd, { name, url })
+}
+
+/** 重命名远端；git 会一并改写远端跟踪引用与分支上游。 */
+export function renameRemote(cwd: string, from: string, to: string): Promise<ApiResult<GitRunOutput>> {
+  return callWrite('remoteRename', cwd, { from, to })
+}
+
+/** 移除远端配置。 */
+export function removeRemote(cwd: string, name: string): Promise<ApiResult<GitRunOutput>> {
+  return callWrite('remoteRemove', cwd, { name })
+}
+
 /** 当前仓库的提交身份。 */
 export interface GitUser {
   /** git config user.name；未配置时为空串。 */

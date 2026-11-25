@@ -67,14 +67,26 @@ export function closeIcon(size = 15): React.ReactNode {
   )
 }
 
-/** 新建页签。 */
-export function plusIcon(): React.ReactNode {
+/**
+ * 新建页签。
+ * @param size 渲染尺寸
+ */
+export function plusIcon(size = 15): React.ReactNode {
   return icon(
     <>
       <path d="M8 3v10" />
       <path d="M3 8h10" />
     </>,
+    size,
   )
+}
+
+/**
+ * 移除：一根横线。
+ * @param size 渲染尺寸
+ */
+export function minusIcon(size = 15): React.ReactNode {
+  return icon(<path d="M3 8h10" />, size)
 }
 
 /** 更多操作。 */

@@ -108,23 +108,24 @@ export function StatusBar({ sessionId, surface, services, t }: StatusBarProps): 
       }}
     >
       {/* 工作台标识，说明当前这块区域是什么 */}
-      <span className="text-primary">{t('shell.statusLabel')}</span>
+      <span className="shrink-0 text-primary">{t('shell.statusLabel')}</span>
 
       {/* 当前承载形态：主区视图、右侧栏或对话页弹窗 */}
-      <span>{surfaceLabel(surface, t)}</span>
+      <span className="shrink-0">{surfaceLabel(surface, t)}</span>
 
       {/* 变更数量：点开底部 Git 面板 */}
       {gitStatus.size > 0 && (
         <button
           type="button"
           onClick={() => services.openBottomPanel('git')}
-          className="bg-transparent px-1.5 py-px text-warn hover:underline"
+          className="shrink-0 bg-transparent px-1.5 py-px text-warn hover:underline"
         >
           {t('shell.changes')} {gitStatus.size}
         </button>
       )}
 
-      <span className="flex-1" />
+      {/* 没有打开文件时用弹性占位把右侧条目推到行尾；有文件时让面包屑自己撑满整段空闲宽度 */}
+      {activeFile === null && <span className="flex-1" />}
 
       {/* 当前活动文件的路径面包屑：工作区名 + 逐级目录 + 文件名；没有打开文件时整块不占位 */}
       {activeFile !== null && <FileBreadcrumb root={root} path={activeFile} />}
@@ -141,7 +142,9 @@ export function StatusBar({ sessionId, surface, services, t }: StatusBarProps): 
       ))}
 
       {/* 会话标识，未绑定会话时明确说明 */}
-      <span>{sessionId === '' ? t('shell.noSession') : sessionId.slice(0, 8)}</span>
+      <span className="shrink-0">
+        {sessionId === '' ? t('shell.noSession') : sessionId.slice(0, 8)}
+      </span>
     </div>
   )
 }
@@ -149,8 +152,10 @@ export function StatusBar({ sessionId, surface, services, t }: StatusBarProps): 
 /**
  * 当前文件的路径面包屑。
  *
- * 状态栏只有 22px 高，因此只保留「工作区名 + 各级目录 + 文件名」三段式结构：
- * 目录多了会挤掉右侧的运行计数，所以整体限宽并可截断。
+ * 状态栏只有 22px 高，而路径通常远长于可用宽度，因此不再整块限宽，改为占满
+ * 左侧全部空闲宽度并按「文件优先」分配空间：工作区名与文件名不被压缩，中间目录
+ * 按由远及近的顺序让位（越靠前的目录压缩权重越大）。空间连首尾都容不下时，
+ * 靠右对齐会让最早被牺牲的那部分目录溢出到左侧并被裁掉，文件名始终停在最右端。
  * @param props 工作区绝对路径与当前文件相对路径
  * @returns 面包屑
  */
@@ -160,21 +165,29 @@ function FileBreadcrumb({ root, path }: { root: string; path: string }): React.R
   const segments = path.split('/').filter((part) => part !== '')
 
   return (
-    <span className="flex min-w-0 max-w-96 items-center gap-1" title={path}>
+    <span
+      className="flex min-w-0 flex-1 items-center justify-end gap-1 overflow-hidden"
+      title={path}
+    >
+      {/* 工作区名说明文件属于哪个项目，压缩权重排在所有目录之后 */}
       {workspace !== '' && (
-        <>
-          <span className="flex shrink-0 items-center gap-1">
-            {folderIcon(true)}
-            <span className="truncate">{workspace}</span>
-          </span>
-        </>
+        <span className="flex min-w-0 max-w-full items-center gap-1" style={{ flexShrink: 0.05 }}>
+          {folderIcon(true)}
+          <span className="truncate">{workspace}</span>
+        </span>
       )}
 
       {segments.map((segment, index) => {
         const last = index === segments.length - 1
 
         return (
-          <span key={`${index}:${segment}`} className="flex min-w-0 items-center gap-1">
+          <span
+            key={`${index}:${segment}`}
+            className="flex min-w-0 max-w-full items-center gap-1 overflow-hidden"
+            // 压缩权重逐级递减，属于静态类表达不了的动态值：越靠前的目录越先让出宽度，
+            // 文件名按 0.05 几乎不参与压缩，只有前面全部让空后才会自己截断
+            style={{ flexShrink: last ? 0.05 : (segments.length - index) * 100 }}
+          >
             <span className="shrink-0 opacity-50">›</span>
 
             {/* 只有文件名带类型图标，目录名保持纯文本，避免一行里图标过多 */}
@@ -213,7 +226,7 @@ const StatusItem = React.memo(function StatusItem({
   if (Status === undefined) return null
 
   return (
-    <span className={cn('flex items-center')}>
+    <span className={cn('flex shrink-0 items-center')}>
       <Status t={translate} rootT={rootT} sessionId={sessionId} services={services} />
     </span>
   )

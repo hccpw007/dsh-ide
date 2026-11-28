@@ -42,12 +42,16 @@ export interface IconTooltipControl {
  * 浮层的挂载点。
  *
  * 主题令牌定义在工作台根节点上，挂到 body 后拿不到深色变量：实测 body 上是浅色
- * 默认值，提示会变成一块亮白卡片，与深色面板对不上。挂回工作台根节点既能继承变量，
- * 又因为该节点没有 transform / contain，fixed 定位仍相对视口，坐标不必换算。
- * @returns 挂载节点；工作台尚未挂载时退回 body
+ * 默认值，提示会变成一块亮白卡片，与深色面板对不上。因此挂回工作台根节点。
+ *
+ * 页面上同时存在多个 `.dsh-ide-root`（聊天输入框的分支按钮浮层也带这个类），必须
+ * 从工具条自身向上找最近的那个：问全页取第一个会挂到别的承载面里，弹窗模式下
+ * 提示还会被弹窗层整个盖住，表现为「悬停没有任何反应」。
+ * @param host 工具条容器
+ * @returns 挂载节点；找不到工作台根时退回 body
  */
-function portalHost(): Element {
-  return document.querySelector('.dsh-ide-root') ?? document.body
+function portalHost(host: HTMLElement | null): Element {
+  return host?.closest('.dsh-ide-root') ?? document.body
 }
 
 /**
@@ -137,8 +141,8 @@ export function useIconTooltip(hostRef: React.RefObject<HTMLElement | null>): Ic
     }
   }, [hide, shown])
 
-  // 面板自身有滚动与裁剪，浮层不能留在工具条里，统一挂到工作台根节点再按视口坐标定位
-  const layer = shown === null ? null : createPortal(<IconTooltipLayer request={shown} />, portalHost())
+  // 面板自身有滚动与裁剪，浮层不能留在工具条里，统一挂到所属工作台根再按视口坐标定位
+  const layer = shown === null ? null : createPortal(<IconTooltipLayer request={shown} />, portalHost(hostRef.current))
 
   return { show, hide, layer }
 }

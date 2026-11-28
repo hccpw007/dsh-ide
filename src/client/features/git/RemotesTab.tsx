@@ -7,7 +7,7 @@
  * 远端列表来自 `git remote -v`，新增、改名与改地址之后要同时刷新状态栏与分支树，
  * 否则它们仍按旧的远端名推导上游。
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { cn } from '../../../common/cn'
 import type { Translate } from '../../../types/plugin'
@@ -15,6 +15,7 @@ import { ConfirmDialog, type ConfirmRequest } from '../../common/ConfirmDialog'
 import type { IdeServices } from '../../shell/contract'
 
 import { readRemotes, removeRemote, type GitRemote } from './api'
+import { useIconTooltip } from './icon-tooltip'
 import { minusIcon, pencilIcon, plusIcon, refreshIcon } from './icons-ui'
 import { RemoteDialog, type RemoteDialogMode } from './RemoteDialog'
 
@@ -57,6 +58,10 @@ export function RemotesTab({ t, services, root }: RemotesTabProps): React.ReactE
   const [dialog, setDialog] = useState<RemoteDialogState | null>(null)
   /** 待确认的移除动作；复用通用确认框，与其它删除入口表现一致。 */
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
+
+  /** 悬停提示；事件挂在包裹层上，禁用的图标项同样能弹出。 */
+  const hostRef = useRef<HTMLDivElement>(null)
+  const tooltip = useIconTooltip(hostRef)
 
   /** 重新读取远端列表。 */
   const refresh = useCallback(async (): Promise<void> => {
@@ -194,25 +199,35 @@ export function RemotesTab({ t, services, root }: RemotesTabProps): React.ReactE
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* 图标条：新增 / 移除 / 编辑 / 刷新 */}
-      <div className="flex h-8 shrink-0 items-center gap-0.5 border-b border-line1 px-2">
+      <div ref={hostRef} className="flex h-8 shrink-0 items-center gap-0.5 border-b border-line1 px-2">
         {actions.map((action) => (
-          <button
+          // 包裹层接管鼠标事件：disabled 按钮自己不派发事件，提示会跟着失效
+          <span
             key={action.id}
-            type="button"
-            title={action.title}
-            aria-label={action.title}
-            disabled={action.disabled}
-            onClick={action.run}
-            className={cn(
-              'flex h-6 w-6 items-center justify-center rounded transition-colors',
-              action.disabled
-                ? 'cursor-default text-secondary/40'
-                : 'text-secondary hover:bg-surface2 hover:text-primary',
-            )}
+            className="flex"
+            onMouseEnter={(event) =>
+              tooltip.show({ text: action.title, anchor: event.currentTarget.getBoundingClientRect(), side: 'bottom' })
+            }
+            onMouseLeave={tooltip.hide}
           >
-            {action.icon}
-          </button>
+            <button
+              type="button"
+              aria-label={action.title}
+              disabled={action.disabled}
+              onClick={action.run}
+              className={cn(
+                'flex h-6 w-6 items-center justify-center rounded transition-colors',
+                action.disabled
+                  ? 'cursor-default text-secondary/40'
+                  : 'text-secondary hover:bg-surface2 hover:text-primary',
+              )}
+            >
+              {action.icon}
+            </button>
+          </span>
         ))}
+
+        {tooltip.layer}
       </div>
 
       {root === '' && <div className="px-3 py-3 text-xs text-secondary">{t('noSession')}</div>}

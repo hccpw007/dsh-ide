@@ -6,12 +6,14 @@
  * 从面板里「切」出来，和 IDEA 的观感不符。Remotes 页签的图标条改画在内容顶部
  * 横向排列（与 IDEA 的 Remotes 页签一致），因此没有用到这里。
  *
- * 这里只做展示与事件转发：按钮不持有状态，禁用的按钮保留位置并写明原因，
+ * 这里只做展示与事件转发：按钮不持有状态，禁用的按钮保留位置并在提示里写明原因，
  * 避免点上去没有任何反应。
  */
-import React, { Fragment } from 'react'
+import React, { Fragment, useRef } from 'react'
 
 import { cn } from '../../../common/cn'
+
+import { useIconTooltip } from './icon-tooltip'
 
 /** 工具栏上的一项。 */
 export interface GitToolbarItem {
@@ -45,8 +47,14 @@ export interface GitSideToolbarProps {
  * @returns 一列图标按钮
  */
 export function GitSideToolbar({ label, items }: GitSideToolbarProps): React.ReactElement {
+  /** 工具栏容器；页签切走后它会被隐藏，提示据此收掉。 */
+  const hostRef = useRef<HTMLDivElement>(null)
+  /** 悬停提示；事件挂在包裹层上，禁用按钮同样能弹出。 */
+  const tooltip = useIconTooltip(hostRef)
+
   return (
     <div
+      ref={hostRef}
       role="toolbar"
       aria-label={label}
       className="flex w-[30px] shrink-0 flex-col items-center gap-px bg-surface1 py-1.5"
@@ -54,32 +62,45 @@ export function GitSideToolbar({ label, items }: GitSideToolbarProps): React.Rea
       {items.map((item) => {
         const disabled = item.unavailable !== undefined
 
+        /** 提示文案：禁用时把原因拼进去，与按钮的无障碍名一致。 */
+        const text = disabled ? `${item.title} — ${item.unavailable}` : item.title
+
         return (
           <Fragment key={item.id}>
             {item.separatorBefore === true && <span aria-hidden="true" className="my-1.5 h-px w-4 bg-line1" />}
 
-            <button
-              type="button"
-              title={disabled ? `${item.title} — ${item.unavailable}` : item.title}
-              aria-label={item.title}
-              aria-pressed={item.active}
-              disabled={disabled}
-              onClick={item.onClick}
-              className={cn(
-                'flex h-7 w-[26px] items-center justify-center rounded transition-colors',
-                disabled
-                  ? 'cursor-default text-secondary/40'
-                  : item.active === true
-                    ? // 打开状态用 IDEA 的中性灰圆角块：工具条高亮表示「这个开关正生效」，不是强调色
-                      'bg-surface3 text-primary'
-                    : 'text-secondary hover:bg-surface2 hover:text-primary',
-              )}
+            {/* 包裹层接管鼠标事件：disabled 按钮自己不派发事件，提示会跟着失效 */}
+            <span
+              className="flex"
+              onMouseEnter={(event) =>
+                tooltip.show({ text, anchor: event.currentTarget.getBoundingClientRect(), side: 'right' })
+              }
+              onMouseLeave={tooltip.hide}
             >
-              {item.icon}
-            </button>
+              <button
+                type="button"
+                aria-label={text}
+                aria-pressed={item.active}
+                disabled={disabled}
+                onClick={item.onClick}
+                className={cn(
+                  'flex h-7 w-[26px] items-center justify-center rounded transition-colors',
+                  disabled
+                    ? 'cursor-default text-secondary/40'
+                    : item.active === true
+                      ? // 打开状态用 IDEA 的中性灰圆角块：工具条高亮表示「这个开关正生效」，不是强调色
+                        'bg-surface3 text-primary'
+                      : 'text-secondary hover:bg-surface2 hover:text-primary',
+                )}
+              >
+                {item.icon}
+              </button>
+            </span>
           </Fragment>
         )
       })}
+
+      {tooltip.layer}
     </div>
   )
 }

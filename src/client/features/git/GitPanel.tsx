@@ -460,6 +460,7 @@ export function GitPanel({ t, rootT, sessionId, services }: FeatureViewProps): R
                 {tab.id === 'log' && (
                   <LogTab
                     t={t}
+                    rootT={rootT}
                     services={services}
                     root={root}
                     revealCommit={logFocus ?? ''}

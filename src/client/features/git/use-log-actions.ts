@@ -9,6 +9,7 @@ import type { MouseEvent } from 'react'
 
 import type { ApiResult } from '../../../common/api'
 import type { Translate } from '../../../types/plugin'
+import type { ConfirmRequest } from '../../common/ConfirmDialog'
 import type { IdeServices } from '../../shell/contract'
 
 import {
@@ -33,6 +34,7 @@ import { toggleFavorite } from './favorites'
 import { commitMenuItems } from './log-menus'
 import type { CompareState, PromptState } from './log-state'
 import type { MenuState } from './menu'
+import { resetToRemoteBranch, updateProject, type UpdateProjectMode } from './update-project'
 
 /** 动作需要的状态与写回函数。 */
 export interface LogActionDeps {
@@ -42,6 +44,8 @@ export interface LogActionDeps {
   services: IdeServices
   /** 已绑定 git 前缀的翻译函数。 */
   t: Translate
+  /** 外壳的根翻译函数；更新工程与二次确认用的是各自命名空间下的共享弹窗文案。 */
+  rootT: Translate
   /** 分支、远端与标签。 */
   refs: GitRefs | null
   /** 左侧树选中的引用；空串表示 HEAD 行，null 表示没有选中任何行。 */
@@ -98,6 +102,43 @@ export interface LogActions {
   runOnSelectedBranch(id: string): void
   /** 切换选中引用的收藏。 */
   toggleSelectedFavorite(): void
+  /** 更新工程的询问框；工具栏图标与分支右键共用。 */
+  update: UpdateProjectAction
+}
+
+/**
+ * 更新工程的询问框状态与动作。
+ *
+ * 前提与顶部工具栏的更新图标完全一致：没勾过 Don't show again 就先问合并还是变基，
+ * 勾过之后直接沿用上次的方式。Log 页签的两个更新入口都走这里，避免图标与右键菜单
+ * 各自演化出不同行为。
+ */
+export interface UpdateProjectAction {
+  /** 方式选择框是否打开。 */
+  open: boolean
+  /** 对话框里的默认选项，取宿主中保存的上次选择。 */
+  mode: UpdateProjectMode
+  /** 重置到远端分支的二次确认；非空时弹确认框。 */
+  confirm: ConfirmRequest | null
+  /** 请求更新当前分支：按设置的跳过标记决定弹窗还是直接执行。 */
+  request(): void
+  /**
+   * 对话框里切换更新方式，立刻持久化。
+   * @param mode 新选中的更新方式
+   */
+  pickMode(mode: UpdateProjectMode): void
+  /**
+   * 对话框点 OK。
+   * @param mode 选中的更新方式
+   * @param remember 是否勾选了 Don't show again
+   */
+  apply(mode: UpdateProjectMode, remember: boolean): void
+  /** 关闭方式选择框，不做任何 Git 操作。 */
+  cancel(): void
+  /** 点 Reset to the Remote Branch：会丢弃本地未推送的提交，先二次确认。 */
+  requestReset(): void
+  /** 关闭重置的二次确认框。 */
+  closeConfirm(): void
 }
 
 /**
@@ -113,6 +154,7 @@ export function useLogActions(deps: LogActionDeps): LogActions {
     refresh,
     revealAtCommit,
     root,
+    rootT,
     selectCommit,
     services,
     setCompare,
@@ -161,6 +203,108 @@ export function useLogActions(deps: LogActionDeps): LogActions {
     },
     [refresh, services, setError],
   )
+
+  /** 更新工程的方式选择框是否打开。 */
+  const [updateOpen, setUpdateOpen] = useState(false)
+  /** 方式选择框里的默认选项，取宿主中保存的上次选择。 */
+  const [updateMode, setUpdateMode] = useState<UpdateProjectMode>('merge')
+  /** 重置到远端分支的二次确认；非空时弹确认框。 */
+  const [updateConfirm, setUpdateConfirm] = useState<ConfirmRequest | null>(null)
+
+  /**
+   * 按所选方式把上游更新进当前分支。
+   *
+   * 列表刷新不在这里发起：update-project 会广播 Git 状态与文件失效，Log 页签的订阅
+   * 带着防抖自己重读一遍，这里再刷只会白跑两次 git。命令失败已在那里落成提示，
+   * 这里只兜住异常，避免未处理的 rejection。
+   * @param mode 合并进当前分支，或把当前分支变基到上游之上
+   */
+  const runUpdateProject = useCallback(
+    (mode: UpdateProjectMode): void => {
+      void updateProject(root, mode, services, rootT).catch((failure: unknown) => {
+        console.error('[dsh-ide] 更新工程失败:', failure)
+      })
+    },
+    [root, rootT, services],
+  )
+
+  /** 请求更新当前分支：勾过 Don't show again 就直接执行，否则先弹出方式选择框。 */
+  const requestUpdate = useCallback((): void => {
+    const settings = services.settings()
+
+    // 用户勾过「不再询问」：不再打扰，直接沿用上次保存的方式
+    if (settings.updateProjectSkipDialog) {
+      runUpdateProject(settings.updateProjectMode)
+
+      return
+    }
+
+    setUpdateMode(settings.updateProjectMode)
+    setUpdateOpen(true)
+  }, [runUpdateProject, services])
+
+  /**
+   * 切换更新方式：立刻写入宿主设置，下次打开（含新会话）沿用这个选择。
+   * @param mode 新选中的更新方式
+   */
+  const pickUpdateMode = useCallback(
+    (mode: UpdateProjectMode): void => {
+      setUpdateMode(mode)
+      services.updateSettings({ updateProjectMode: mode })
+    },
+    [services],
+  )
+
+  /**
+   * 方式选择框点 OK：按所选方式更新。
+   * @param mode 选中的更新方式
+   * @param remember 是否勾选了 Don't show again
+   */
+  const applyUpdate = useCallback(
+    (mode: UpdateProjectMode, remember: boolean): void => {
+      setUpdateOpen(false)
+
+      // 方式在单选框切换时就已保存，这里只补记「下次跳过对话框」
+      if (remember) services.updateSettings({ updateProjectSkipDialog: true })
+
+      runUpdateProject(mode)
+    },
+    [runUpdateProject, services],
+  )
+
+  /** 关闭方式选择框：不做任何 Git 操作。 */
+  const cancelUpdate = useCallback((): void => {
+    setUpdateOpen(false)
+  }, [])
+
+  /**
+   * 点 Reset to the Remote Branch：hard reset 会丢弃本地未推送的提交，先二次确认。
+   *
+   * 重置本身的失败提示由 update-project 负责，这里同样只兜住异常。
+   */
+  const requestResetBranch = useCallback((): void => {
+    setUpdateOpen(false)
+    setUpdateConfirm({
+      // 确认框标题：把当前分支重置到远端分支
+      title: rootT('git.updateProjectResetTitle'),
+      message: rootT('git.updateProjectResetConfirm'),
+      // 确认按钮：执行重置
+      confirmLabel: rootT('git.updateProjectResetRemote'),
+      // 取消按钮：放弃重置
+      cancelLabel: rootT('shell.cancel'),
+      danger: true,
+      run: () => {
+        void resetToRemoteBranch(root, services, rootT).catch((failure: unknown) => {
+          console.error('[dsh-ide] 重置到远端分支失败:', failure)
+        })
+      },
+    })
+  }, [root, rootT, services])
+
+  /** 关闭重置的二次确认框。 */
+  const closeUpdateConfirm = useCallback((): void => {
+    setUpdateConfirm(null)
+  }, [])
 
   /**
    * 打开新建分支对话框。
@@ -284,6 +428,28 @@ export function useLogActions(deps: LogActionDeps): LogActions {
   )
 
   /**
+   * 执行一个分支动作。
+   *
+   * 当前分支上的 Update 等价于 IDEA 的 Update Project：按设置的跳过标记决定要不要
+   * 先问合并还是变基。其它引用上的 Update 只是跟着远端更新该引用，没有可选方式，
+   * 仍然直接交给 branch-actions。
+   * @param id 菜单动作 id
+   * @param context 被操作的引用
+   */
+  const runBranch = useCallback(
+    (id: string, context: BranchMenuContext): void => {
+      if (id === 'update' && context.current) {
+        requestUpdate()
+
+        return
+      }
+
+      void runBranchAction(id, context, branchActionDeps)
+    },
+    [branchActionDeps, requestUpdate],
+  )
+
+  /**
    * 打开分支右键菜单。
    * @param event 鼠标事件
    * @param target 引用短名；空串代表 HEAD 入口
@@ -295,11 +461,11 @@ export function useLogActions(deps: LogActionDeps): LogActions {
       // 游离 HEAD 上没有本地分支可操作，右键 HEAD 入口不弹菜单
       if (context === null) return
 
-      const items = branchMenuItems(t, context, (id) => void runBranchAction(id, context, branchActionDeps))
+      const items = branchMenuItems(t, context, (id) => runBranch(id, context))
 
       setMenu({ x: event.clientX, y: event.clientY, items })
     },
-    [branchActionDeps, branchContext, setMenu, t],
+    [branchContext, runBranch, setMenu, t],
   )
 
   /** 复制文本到剪贴板；失败时提示，异常不静默丢弃。 */
@@ -463,9 +629,9 @@ export function useLogActions(deps: LogActionDeps): LogActions {
     (id: string): void => {
       if (selectionContext === null) return
 
-      void runBranchAction(id, selectionContext, branchActionDeps)
+      runBranch(id, selectionContext)
     },
-    [branchActionDeps, selectionContext],
+    [runBranch, selectionContext],
   )
 
   /** 切换选中引用的收藏；HEAD 行按当前检出分支处理。 */
@@ -484,5 +650,16 @@ export function useLogActions(deps: LogActionDeps): LogActions {
     runOnSelectedBranch,
     toggleSelectedFavorite,
     selectionContext,
+    update: {
+      open: updateOpen,
+      mode: updateMode,
+      confirm: updateConfirm,
+      request: requestUpdate,
+      pickMode: pickUpdateMode,
+      apply: applyUpdate,
+      cancel: cancelUpdate,
+      requestReset: requestResetBranch,
+      closeConfirm: closeUpdateConfirm,
+    },
   }
 }

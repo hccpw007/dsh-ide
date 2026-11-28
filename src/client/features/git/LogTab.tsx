@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { usePersistedLayout } from '../../../common/persisted-layout'
 import { SplitHandle } from '../../../common/split-handle'
 import type { Translate } from '../../../types/plugin'
+import { ConfirmDialog } from '../../common/ConfirmDialog'
 import type { IdeServices } from '../../shell/contract'
 
 import { amendCommitMessage, readCommit, resetBranch, type GitCommit, type GitCommitDetail } from './api'
@@ -26,6 +27,7 @@ import { LogToolbar } from './LogToolbar'
 import type { MenuItem, MenuState } from './menu'
 import { useLogActions } from './use-log-actions'
 import { useLogData } from './use-log-data'
+import { UpdateProjectDialog } from './UpdateProjectDialog'
 import type { ResetMode } from './LogDialogs'
 
 /** 左侧分支树宽度上下限：太窄放不下分支名，太宽会把提交列表挤没。 */
@@ -53,6 +55,8 @@ const REVEAL_MAX_PAGES = 10
 export interface LogTabProps {
   /** 已绑定 git 前缀的翻译函数。 */
   t: Translate
+  /** 外壳的根翻译函数；更新工程与二次确认用的是各自命名空间下的共享弹窗文案。 */
+  rootT: Translate
   /** 工作台服务总线。 */
   services: IdeServices
   /** 工作区根。 */
@@ -68,7 +72,14 @@ export interface LogTabProps {
  * @param props 见 LogTabProps
  * @returns 分支树、过滤栏、提交列表与提交侧栏
  */
-export function LogTab({ t, services, root, revealCommit = '', onRevealed }: LogTabProps): React.ReactElement {
+export function LogTab({
+  t,
+  rootT,
+  services,
+  root,
+  revealCommit = '',
+  onRevealed,
+}: LogTabProps): React.ReactElement {
   /** 分支过滤；空串表示所有分支，HEAD 表示只看 HEAD，其余是引用名。 */
   const [branch, setBranch] = useState('')
   /**
@@ -225,6 +236,7 @@ export function LogTab({ t, services, root, revealCommit = '', onRevealed }: Log
     root,
     services,
     t,
+    rootT,
     refs,
     treeSelected,
     favorites,
@@ -714,6 +726,28 @@ export function LogTab({ t, services, root, revealCommit = '', onRevealed }: Log
         }}
         compare={{ state: compare, onClose: () => setCompare(null) }}
       />
+
+      {/* 更新工程对话框：选择合并或变基，或把当前分支重置到远端分支 */}
+      {actions.update.open && (
+        <UpdateProjectDialog
+          t={rootT}
+          mode={actions.update.mode}
+          onModeChange={actions.update.pickMode}
+          onCancel={actions.update.cancel}
+          onApply={actions.update.apply}
+          onResetToRemote={actions.update.requestReset}
+          dialogSizes={services.dialogSizes}
+        />
+      )}
+
+      {/* 重置到远端分支的二次确认：会丢弃本地未推送的提交 */}
+      {actions.update.confirm !== null && (
+        <ConfirmDialog
+          request={actions.update.confirm}
+          onClose={actions.update.closeConfirm}
+          dialogSizes={services.dialogSizes}
+        />
+      )}
     </div>
   )
 }

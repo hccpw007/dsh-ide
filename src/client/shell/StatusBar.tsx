@@ -3,7 +3,7 @@
  *
  * 左侧是工作台标识、承载形态与当前文件路径面包屑，右侧是各 feature 贡献的条目
  * 与后台任务进度：git 的 fetch / push / checkout 执行期间在行尾显示进度条，点取消
- * 即终止命令。条目一律可点击，点了就跳到对应工具窗口。
+ * 即终止命令。条目一律可点击，点了就跳到对应工具窗口；变更数量是开关，再点收起。
  */
 import React, { useMemo, useSyncExternalStore } from 'react'
 
@@ -28,6 +28,12 @@ export interface StatusBarProps {
   services: WorkbenchServices
   /** 外壳翻译函数。 */
   t: Translate
+  /**
+   * 点击变更数量：由外壳按 Git 面板当前是否展开决定打开还是收起。
+   *
+   * 状态栏不认识底部面板的布局，也不认识 Git 面板内部的页签，因此这里只转发点击。
+   */
+  onChangesClick(): void
 }
 
 /**
@@ -87,7 +93,7 @@ function surfaceLabel(surface: StatusBarProps['surface'], t: Translate): string 
  * @param props 见 StatusBarProps
  * @returns 底部一条细状态栏
  */
-export function StatusBar({ sessionId, surface, services, t }: StatusBarProps): React.ReactElement {
+export function StatusBar({ sessionId, surface, services, t, onChangesClick }: StatusBarProps): React.ReactElement {
   const gitStatus = useGitStatus(services)
   const activeFile = useActiveFile(services)
   const root = useRoot(services)
@@ -118,11 +124,11 @@ export function StatusBar({ sessionId, surface, services, t }: StatusBarProps): 
       {/* 当前承载形态：主区视图、右侧栏或对话页弹窗 */}
       <span className="shrink-0">{surfaceLabel(surface, t)}</span>
 
-      {/* 变更数量：点开底部 Git 面板 */}
+      {/* 变更数量：点了打开底部 Git 面板的变更列表，再点收起 */}
       {gitStatus.size > 0 && (
         <button
           type="button"
-          onClick={() => services.openBottomPanel('git')}
+          onClick={onChangesClick}
           className="shrink-0 bg-transparent px-1.5 py-px text-warn hover:underline"
         >
           {t('shell.changes')} {gitStatus.size}

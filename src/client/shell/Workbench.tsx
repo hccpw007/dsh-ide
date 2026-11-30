@@ -278,6 +278,19 @@ export function Workbench({
   const showBottomPanel = layout.bottomPanelOpen && bottomPanel !== undefined
 
   /**
+   * 点击状态栏的变更数量：只有面板已展开且正停在 Local Changes 时才收起。
+   *
+   * 展开在 Git 的其它页签（Log、Console…）时点它应切回变更列表，而不是把面板关掉；
+   * 当前是否停在变更列表由 Git 面板自己上报，外壳只读这个结论。
+   */
+  const handleChangesClick = useCallback((): void => {
+    const onChanges = layout.bottomPanelOpen && bottomPanel?.id === 'git' && services.gitLocalTabActive()
+
+    if (onChanges) services.closeBottomPanel()
+    else services.requestGitLocalChanges()
+  }, [bottomPanel?.id, layout.bottomPanelOpen, services])
+
+  /**
    * 工具窗口 feature 的翻译函数必须稳定。
    *
    * 内联 `featureTranslate(t, id)` 每次渲染都是新函数，会让工具窗口内所有依赖 `t` 的
@@ -565,7 +578,13 @@ export function Workbench({
         openSettings={openSettings}
         services={services}
       />
-      <StatusBar sessionId={sessionId} surface={surface} t={t} services={services} />
+      <StatusBar
+        sessionId={sessionId}
+        surface={surface}
+        t={t}
+        services={services}
+        onChangesClick={handleChangesClick}
+      />
 
       {/* 右下角的临时提示：fetch、push 等操作成功后自动消失 */}
       <ToastLayer services={services} t={t} anchor={surface === 'dialog' ? 'container' : 'viewport'} />

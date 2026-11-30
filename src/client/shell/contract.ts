@@ -232,6 +232,26 @@ export interface IdeServices {
   /** 订阅文件历史意图。 */
   subscribeFileHistory(listener: (path: string) => void): () => void
   /**
+   * 打开 Git 面板并停在 Local Changes 页签。
+   *
+   * 面板页签由 git feature 记忆，外壳若只调 openBottomPanel，用户可能落到上次的
+   * Log 页签上看不到变更列表；因此切页签同样以意图形式交给 git feature 自己落地。
+   */
+  requestGitLocalChanges(): void
+  /** 取走待处理的 Local Changes 意图；无待办时返回 false。 */
+  consumeGitLocalChanges(): boolean
+  /** 订阅 Local Changes 意图。 */
+  subscribeGitLocalChanges(listener: () => void): () => void
+  /**
+   * 由 Git 面板在挂载期间上报：当前是否停在 Local Changes 页签。
+   *
+   * 页签属于 git feature 的内部状态，外壳不认识，但状态栏的变更数量要靠它区分
+   * 「再点收起」与「从别的页签切回变更列表」。
+   */
+  setGitLocalTabActive(active: boolean): void
+  /** Git 面板当前是否停在 Local Changes 页签；面板未挂载时为 false。 */
+  gitLocalTabActive(): boolean
+  /**
    * 把文件或目录作为 @ 引用送进当前对话的输入框。
    *
    * 目标会话由外壳决定而不是由 feature 传入：对话页弹窗的渲染上下文固定在打开时

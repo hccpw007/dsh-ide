@@ -296,6 +296,19 @@ export function GitPanel({ t, rootT, sessionId, services }: FeatureViewProps): R
     return subscribeLogFocus(handle)
   }, [selectTab])
 
+  // 状态栏「Changes」的意图：面板可能刚被打开，先取一次待办再订阅，两种情况都要落在变更列表
+  useEffect(() => {
+    /** 落地一次切页签请求：不管上次停在哪个页签，都切回 Local Changes。 */
+    const handle = (): void => {
+      services.consumeGitLocalChanges()
+      selectTab('local')
+    }
+
+    if (services.consumeGitLocalChanges()) selectTab('local')
+
+    return services.subscribeGitLocalChanges(handle)
+  }, [selectTab, services])
+
   // 工作区根由会话绑定，可能在首条消息之后才出现，订阅后才能重新加载数据
   const root = useSyncExternalStore(
     (listener) => services.subscribeRoot(listener),
@@ -319,6 +332,14 @@ export function GitPanel({ t, rootT, sessionId, services }: FeatureViewProps): R
 
   // 当前页签被关掉（或换会话后不存在）时回落到第一个固定页签，而不是渲染空白
   const activeTab = tabs.find((tab) => tab.id === activeId) ?? tabs[0]
+
+  // 把当前页签上报给总线：状态栏的变更数量据此区分「切回变更列表」与「再点收起」
+  useEffect(() => {
+    services.setGitLocalTabActive(activeTab?.id === 'local')
+
+    // 面板收起即卸载，必须复位，否则外壳会按残留状态去收起一个已经不在的面板
+    return () => services.setGitLocalTabActive(false)
+  }, [activeTab?.id, services])
 
   /**
    * 已经渲染过的页签集合。

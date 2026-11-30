@@ -210,6 +210,12 @@ export class WorkbenchServices implements IdeServices {
   private fileHistoryValue: string | null = null
   private readonly fileHistoryListeners = new Listeners<[string]>()
 
+  /** 待处理的「Git 面板切到 Local Changes」意图：状态栏 Changes 写入，Git 面板消费后清空。 */
+  private gitLocalChangesPending = false
+  private readonly gitLocalChangesListeners = new Listeners<[]>()
+  /** Git 面板当前是否停在 Local Changes 页签：状态栏据此区分「再点收起」与「切回变更列表」。 */
+  private gitLocalTabActiveValue = false
+
   private gitStatusValue: ReadonlyMap<string, string> = new Map()
   /**
    * 当前分支与它相对上游的偏离数量。
@@ -776,6 +782,57 @@ export class WorkbenchServices implements IdeServices {
 
   subscribeFileHistory(listener: (path: string) => void): () => void {
     return this.fileHistoryListeners.add(listener)
+  }
+
+  /**
+   * 打开 Git 面板并停在 Local Changes 页签。
+   *
+   * 面板默认回到上次激活的页签（可能是 Log、Console），只调 openBottomPanel 会让
+   * 状态栏的变更数量看起来「点了没反应」，因此额外送一个切页签意图。
+   */
+  requestGitLocalChanges(): void {
+    this.gitLocalChangesPending = true
+    this.gitLocalChangesListeners.emit()
+    this.actions.openBottomPanel('git')
+  }
+
+  /**
+   * 取走待处理的 Local Changes 意图。
+   * @returns 有待办时返回 true，取走后清空
+   */
+  consumeGitLocalChanges(): boolean {
+    const pending = this.gitLocalChangesPending
+    this.gitLocalChangesPending = false
+
+    return pending
+  }
+
+  /**
+   * 订阅 Local Changes 意图。
+   * @param listener 接收方
+   * @returns 取消订阅
+   */
+  subscribeGitLocalChanges(listener: () => void): () => void {
+    return this.gitLocalChangesListeners.add(listener)
+  }
+
+  /**
+   * 上报 Git 面板当前是否停在 Local Changes 页签。
+   *
+   * 页签是 git feature 的内部状态，外壳不认识；但它决定状态栏的变更数量点第二次
+   * 是收起还是切页签，所以由面板挂载期间主动同步一份只读结论给总线。
+   * @param active 是否停在变更列表
+   */
+  setGitLocalTabActive(active: boolean): void {
+    this.gitLocalTabActiveValue = active
+  }
+
+  /**
+   * Git 面板当前是否停在 Local Changes 页签。
+   * @returns 停在变更列表时返回 true；面板未挂载时是 false
+   */
+  gitLocalTabActive(): boolean {
+    return this.gitLocalTabActiveValue
   }
 
   /**

@@ -113,8 +113,6 @@ function toCommitFiles(files: GitFileStatus[]): CommitFile[] {
 export function PushDialog({ t, services, root, onClose }: PushDialogProps): React.ReactElement {
   const [preview, setPreview] = useState<GitPushPreview | null>(null)
   const [errorText, setErrorText] = useState('')
-  /** 推送进行中：底部按钮与关闭动作暂时失效，避免重复推送。 */
-  const [busy, setBusy] = useState(false)
   /** 左侧唯一的选中行，同时决定右侧文件树的范围；默认选中分支行。 */
   const [scope, setScope] = useState<PushScope>(BRANCH_SCOPE)
   /** 按提交缓存的变更文件；点回已经看过的提交不必再请求一次。 */
@@ -343,7 +341,6 @@ export function PushDialog({ t, services, root, onClose }: PushDialogProps): Rea
       if (conflicts.ok && conflicts.value.files.length > 0) {
         services.refreshGitStatus()
         services.invalidate()
-        onClose()
         requestConflicts({ flow: 'push', onFinished: () => void retryPush() })
 
         return true
@@ -358,17 +355,20 @@ export function PushDialog({ t, services, root, onClose }: PushDialogProps): Rea
     await retryPush()
 
     return true
-  }, [onClose, retryPush, root, services, t])
+  }, [retryPush, root, services, t])
 
   /**
    * 执行推送。
+   *
+   * 点下即关窗：命令已在 api 层登记状态栏进度（Pushing…，可取消），不必让弹窗陪着等；
+   * 失败提示、被拒后自动合并上游与冲突窗口都不依赖弹窗存在。
    * @param force 是否使用强制推送
    */
   const runPush = useCallback(
     async (force: boolean): Promise<void> => {
-      if (root === '' || busy) return
+      if (root === '') return
 
-      setBusy(true)
+      onClose()
 
       try {
         const result = await push(root, {
@@ -383,7 +383,6 @@ export function PushDialog({ t, services, root, onClose }: PushDialogProps): Rea
           // 远端有新提交时自动合入上游；冲突交给冲突窗口，合并成功则重试推送
           if (!force && isRejectedPush(result.error.message) && (await syncWithUpstream())) return
 
-          setErrorText(result.error.message)
           services.toast('error', result.error.message)
 
           return
@@ -391,15 +390,12 @@ export function PushDialog({ t, services, root, onClose }: PushDialogProps): Rea
 
         services.refreshGitStatus()
         services.toast('success', t('pushSucceeded'))
-        onClose()
-      } catch (error) { // 网络层异常不会带 ApiResult，留痕后让用户重试
+      } catch (error) { // 网络层异常不会带 ApiResult；弹窗已关，提示是用户唯一能看到的反馈
         console.error('[dsh-ide] 推送失败:', error)
-        setErrorText(String(error))
-      } finally {
-        setBusy(false)
+        services.toast('error', String(error))
       }
     },
-    [busy, onClose, preferredRemote, preview, pushTags, root, services, syncWithUpstream, t, tagsScope],
+    [onClose, preferredRemote, preview, pushTags, root, services, syncWithUpstream, t, tagsScope],
   )
 
   /** 展开推送按钮的下拉：只含 Force Push，与截图一致。 */
@@ -456,7 +452,7 @@ export function PushDialog({ t, services, root, onClose }: PushDialogProps): Rea
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       // 差异弹窗盖在推送窗之上：Esc 关它自己、Enter 不该顺手推送，全部交给那一层处理
-      if (busy || diffPath !== null || pushMenu !== null || tagsMenu !== null || remoteMenu !== null || defineRemoteOpen) {
+      if (diffPath !== null || pushMenu !== null || tagsMenu !== null || remoteMenu !== null || defineRemoteOpen) {
         return
       }
 
@@ -471,15 +467,13 @@ export function PushDialog({ t, services, root, onClose }: PushDialogProps): Rea
     window.addEventListener('keydown', onKeyDown, true)
 
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [busy, defineRemoteOpen, diffPath, onClose, pushMenu, remoteMenu, runPush, tagsMenu])
+  }, [defineRemoteOpen, diffPath, onClose, pushMenu, remoteMenu, runPush, tagsMenu])
 
   return (
     <div
       className="fixed inset-0 z-[9995] flex items-center justify-center bg-black/30 p-4"
-      // 点击遮罩关闭；推送进行中不允许关闭
-      onClick={() => {
-        if (!busy) onClose()
-      }}
+      // 点击遮罩关闭
+      onClick={onClose}
     >
       <div
         role="dialog"
@@ -714,25 +708,18 @@ export function PushDialog({ t, services, root, onClose }: PushDialogProps): Rea
           {/* 取消：不执行任何推送 */}
           <button
             type="button"
-            disabled={busy}
             onClick={onClose}
-            className="h-7 shrink-0 whitespace-nowrap rounded-[4px] border border-[color:var(--ide-dialog-control-border)] bg-[var(--ide-dialog-control-bg)] px-4 text-[13px] text-[color:var(--ide-dialog-fg)] hover:bg-[var(--ide-dialog-hover-bg)] disabled:cursor-default disabled:opacity-60"
+            className="h-7 shrink-0 whitespace-nowrap rounded-[4px] border border-[color:var(--ide-dialog-control-border)] bg-[var(--ide-dialog-control-bg)] px-4 text-[13px] text-[color:var(--ide-dialog-fg)] hover:bg-[var(--ide-dialog-hover-bg)]"
           >
             {t('cancel')}
           </button>
 
-          {/* 推送：主按钮直接推送，右侧箭头展开 Force Push */}
-          <div
-            className={cn(
-              'flex h-[30px] shrink-0 items-stretch overflow-hidden rounded-[6px]',
-              busy && 'opacity-60',
-            )}
-          >
+          {/* 推送：点击后立即关窗、命令在后台跑完；右侧箭头展开 Force Push */}
+          <div className="flex h-[30px] shrink-0 items-stretch overflow-hidden rounded-[6px]">
             <button
               type="button"
-              disabled={busy}
               onClick={() => void runPush(false)}
-              className="bg-[var(--ide-dialog-accent)] px-4 text-[13px] font-medium text-white hover:bg-[var(--ide-dialog-accent-hover)] disabled:cursor-default"
+              className="bg-[var(--ide-dialog-accent)] px-4 text-[13px] font-medium text-white hover:bg-[var(--ide-dialog-accent-hover)]"
             >
               {t('push')}
             </button>
@@ -741,11 +728,10 @@ export function PushDialog({ t, services, root, onClose }: PushDialogProps): Rea
 
             <button
               type="button"
-              disabled={busy}
               title={t('pushMore')}
               aria-label={t('pushMore')}
               onClick={openPushMenu}
-              className="bg-[var(--ide-dialog-accent)] px-1.5 text-white hover:bg-[var(--ide-dialog-accent-hover)] disabled:cursor-default"
+              className="bg-[var(--ide-dialog-accent)] px-1.5 text-white hover:bg-[var(--ide-dialog-accent-hover)]"
             >
               {chevronDownIcon()}
             </button>

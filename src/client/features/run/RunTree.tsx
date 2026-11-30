@@ -19,10 +19,10 @@ export interface RunTreeProps {
   configs: RunConfig[]
   /** 全部实例。 */
   processes: RunProcess[]
-  /** 当前选中的实例 id。 */
-  activeId: string
-  /** 选中实例。 */
-  onSelect(id: string): void
+  /** 当前选中的配置 id；从未运行过的配置同样可以选中。 */
+  selectedConfigId: string
+  /** 选中配置：只切换右侧视图，不启动进程。 */
+  onSelect(configId: string): void
   /** 启动配置。 */
   onRun(config: RunConfig): void
   /** 停止实例。 */
@@ -45,7 +45,7 @@ export interface RunTreeProps {
 export function RunTree({
   configs,
   processes,
-  activeId,
+  selectedConfigId,
   onSelect,
   onRun,
   onStop,
@@ -76,7 +76,8 @@ export function RunTree({
         // 一个配置始终只占一行：优先指向运行中的实例，否则指向最后一次运行
         const instances = processes.filter((item) => item.configId === config.id)
         const instance = instances.find((item) => item.state === 'running') ?? instances[instances.length - 1] ?? null
-        const selected = instance !== null && instance.id === activeId
+        // 选中按配置判定：从未运行过、没有实例的配置同样能切过去（右侧显示空输出）
+        const selected = config.id === selectedConfigId
         const running = instance !== null && instance.state === 'running'
 
         return (
@@ -85,19 +86,18 @@ export function RunTree({
           <div
             role="button"
             tabIndex={0}
-            onClick={() => instance !== null && onSelect(instance.id)}
+            onClick={() => onSelect(config.id)}
             // 双击行内任意位置即启动，取代原先只在右键菜单里的启动入口
             onDoubleClick={() => {
               if (!running) onRun(config)
             }}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && instance !== null) onSelect(instance.id)
+              if (event.key === 'Enter') onSelect(config.id)
             }}
             title={config.command}
             className={cn(
               'group flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-sm leading-[18px] transition-colors',
               selected ? 'bg-info/35 text-primary' : 'text-primary hover:bg-surface2',
-              instance === null && 'cursor-default',
             )}
           >
             {/* 状态图标兼作动作按钮：未运行时点它启动，运行中点它停止 */}

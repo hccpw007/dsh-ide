@@ -7,7 +7,7 @@
  *
  * 输出用「已消费字节数」做增量拉取，客户端不保留全量历史。
  */
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
 import { apiGet } from '../../../common/api'
 import { openIdeContextMenu } from '../../../common/context-menu'
@@ -104,7 +104,8 @@ function sameProcessList(left: RunProcess[], right: RunProcess[]): boolean {
 export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement {
   const [configs, setConfigs] = useState<RunConfig[]>([])
   const [processes, setProcesses] = useState<RunProcess[]>([])
-  const [activeId, setActiveId] = useState('')
+  /** 当前选中的配置 id；空串表示未选择。选中按配置记录，从未运行过的配置也能选中。 */
+  const [selectedConfigId, setSelectedConfigId] = useState('')
   const [output, setOutput] = useState('')
   /** 输出整段替换的次数：宿主缓冲裁剪时终端需要清屏重绘，而不是继续追加。 */
   const [outputRevision, setOutputRevision] = useState(0)
@@ -114,8 +115,8 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
 
   /** 已消费的字节数，用于增量拉取。 */
   const offsetRef = useRef(0)
-  /** 当前选中的实例，用于丢弃切换后迟到的输出响应。 */
-  const activeIdRef = useRef(activeId)
+  /** 当前选中配置对应的实例 id，用于丢弃切换后迟到的输出响应；派生后赋值。 */
+  const activeIdRef = useRef('')
   /** 客户端输出已达上限，下一轮改拉宿主整段覆盖而不是继续追加。 */
   const resyncRef = useRef(false)
   const draftDialog = useDialogFrame(services.dialogSizes, {
@@ -140,10 +141,8 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
   /** 弹窗是否已经做过首次聚焦；避免每次输入都重新全选。 */
   const draftOpenRef = useRef(false)
 
-  activeIdRef.current = activeId
   /** 输出终端内核；工具条与自动跟随都通过它操作屏幕。 */
   const kernelRef = useRef<TerminalKernel | null>(null)
-
   // 订阅工作区根：切换项目时组件不重挂载，只有订阅到新根才能重拉该项目的实例与输出
   const root = useSyncExternalStore(
     (listener) => services.subscribeRoot(listener),
@@ -172,11 +171,11 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
     if (configResult.ok) setConfigs(configResult.value.configs)
     if (listResult.ok) {
       setProcesses(listResult.value.processes)
-      // 首次进入时自动选中最近的一个运行实例，用户能立刻看到输出
-      setActiveId((previous) => {
+      // 首次进入时自动选中最近一个运行实例所属的配置，用户能立刻看到输出
+      setSelectedConfigId((previous) => {
         if (previous !== '') return previous
 
-        return listResult.value.processes[0]?.id ?? ''
+        return listResult.value.processes[0]?.configId ?? ''
       })
     }
   }, [root])
@@ -188,7 +187,7 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
     activeIdRef.current = ''
     offsetRef.current = 0
     resyncRef.current = false
-    setActiveId('')
+    setSelectedConfigId('')
     setOutput('')
     setOutputRevision((previous) => previous + 1)
     setProcesses([])
@@ -251,6 +250,33 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
     setPendingEditId('')
   }, [configs, pendingEditId])
 
+  // 选中的配置被删除后清掉选择：否则树里没有任何高亮，右侧却还停在旧配置的空状态
+  useEffect(() => {
+    if (selectedConfigId === '' || configs.length === 0) return
+
+    if (!configs.some((item) => item.id === selectedConfigId)) setSelectedConfigId('')
+  }, [configs, selectedConfigId])
+
+  /**
+   * 选中配置当前对应的实例。
+   *
+   * 一个配置在树里只占一行，所以选中按配置记录：运行中的实例优先，否则用它最后
+   * 一次运行的实例。从未运行过的配置没有实例，此时 activeId 为空——右侧只有空
+   * 输出，但选中状态与高亮仍然保留。
+   */
+  const activeProcess = useMemo(() => {
+    if (selectedConfigId === '') return undefined
+
+    const instances = processes.filter((item) => item.configId === selectedConfigId)
+
+    return instances.find((item) => item.state === 'running') ?? instances[instances.length - 1]
+  }, [processes, selectedConfigId])
+  const activeId = activeProcess?.id ?? ''
+  /** 当前选中的实例是否仍在运行：只有运行中才需要 800ms 的高频输出轮询。 */
+  const activeRunning = activeProcess?.state === 'running'
+
+  activeIdRef.current = activeId
+
   // 切换实例时先把输出与偏移量清干净。必须排在轮询 effect 前面：两个 effect 都挂在
   // activeId 上，React 按声明顺序执行，先重置再拉取才不会用上一个实例的偏移量去读新实例。
   // revision 同步递增，让终端清屏：否则上一个实例的画面会留在屏幕上。
@@ -260,10 +286,6 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
     setOutput('')
     setOutputRevision((previous) => previous + 1)
   }, [activeId])
-
-  /** 当前选中的实例是否仍在运行：只有运行中才需要 800ms 的高频输出轮询。 */
-  const activeProcess = processes.find((item) => item.id === activeId)
-  const activeRunning = activeProcess?.state === 'running'
 
   /**
    * 轮询失败的原因。
@@ -344,13 +366,9 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
       const next = listResult.value.processes
 
       setProcesses((previous) => (sameProcessList(previous, next) ? previous : next))
-      // 面板先打开、实例后出现（例如在别处启动）时，自动选中第一个，用户能立刻看到输出；
-      // 选中的实例已被移除（移除实例、切项目）时回到未选中，轮询随之降频
-      setActiveId((previous) => {
-        if (previous === '') return next[0]?.id ?? ''
-
-        return next.some((item) => item.id === previous) ? previous : (next[0]?.id ?? '')
-      })
+      // 面板先打开、实例后出现（例如在别处启动）时，自动选中第一个实例所属的配置；
+      // 用户已经选过配置时保持他的选择——包括从未运行、还没有实例的配置
+      setSelectedConfigId((previous) => (previous === '' ? (next[0]?.configId ?? '') : previous))
     }
 
     const tick = async (): Promise<void> => {
@@ -420,7 +438,8 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
       }
 
       setError('')
-      setActiveId(result.value.id)
+      // 切到刚启动的配置；进程列表刷新后 activeProcess 会指向运行中的新实例
+      setSelectedConfigId(config.id)
       await refresh()
     },
     [refresh],
@@ -608,8 +627,8 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
           <RunTree
             configs={configs}
             processes={processes}
-            activeId={activeId}
-            onSelect={setActiveId}
+            selectedConfigId={selectedConfigId}
+            onSelect={setSelectedConfigId}
             onNew={() => setDraft({ id: '', name: '', command: '' })}
             onEdit={(config) => setDraft({ id: config.id, name: config.name, command: config.command })}
             onDelete={(config) => void removeConfig(config.id)}

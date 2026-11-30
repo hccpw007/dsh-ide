@@ -31,6 +31,12 @@ all-in-one 的 feature 只有「设置页卡片」一种形态；本插件的功
 
 共同字段：`id`（唯一，兼作语言 key 前缀）、`slot`、`locales`、`order`、`icon`、`defaultActive`。
 
+`focusArea`（`tree` / `editor` / `git`）声明该视图属于哪个焦点区域：外壳据此给面板容器打
+`data-ide-area` 标记，再按「最后聚焦的区域」决定顶部 Show Diff 的动作对象——文件区取项目树
+选中项、编辑区取活动文件、Git 面板取面板里选中的变更文件。新增需要参与焦点判定的面板时声明
+该字段，不要在外壳里按 feature id 写特例；Git 面板的选中项经 `IdeServices.gitPanelSelection()`
+广播，顶部按钮据此定位对象。
+
 feature 与外壳之间的所有交互都走 `IdeServices`（定义在 `contract.ts`、实现在 `shell/services.ts`）：
 打开文件、打开差异、弹通知、读写设置、Git 状态、文件变更广播。feature 不 import 外壳实现，
 外壳也不认识任何 feature 的 id。

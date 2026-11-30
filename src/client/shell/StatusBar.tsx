@@ -1,8 +1,8 @@
 /**
  * 状态栏。
  *
- * 左侧是工作台标识与承载形态，右侧是各 feature 贡献的条目：Git 分支与变更数、
- * 光标位置、运行中的进程。条目一律可点击，点了就跳到对应工具窗口。
+ * 左侧是工作台标识、承载形态与当前文件路径面包屑，右侧是各 feature 贡献的条目：
+ * Git 分支与变更数、光标位置、运行中的进程。条目一律可点击，点了就跳到对应工具窗口。
  */
 import React, { useMemo, useSyncExternalStore } from 'react'
 
@@ -124,11 +124,11 @@ export function StatusBar({ sessionId, surface, services, t }: StatusBarProps): 
         </button>
       )}
 
-      {/* 没有打开文件时用弹性占位把右侧条目推到行尾；有文件时让面包屑自己撑满整段空闲宽度 */}
-      {activeFile === null && <span className="flex-1" />}
-
-      {/* 当前活动文件的路径面包屑：工作区名 + 逐级目录 + 文件名；没有打开文件时整块不占位 */}
+      {/* 当前活动文件的路径面包屑：工作区名 + 逐级目录 + 文件名，紧跟在左侧固定条目之后 */}
       {activeFile !== null && <FileBreadcrumb root={root} path={activeFile} />}
+
+      {/* 没有打开文件时用弹性占位把右侧条目推到行尾；有文件时面包屑自己占满中段空闲宽度 */}
+      {activeFile === null && <span className="flex-1" />}
 
       {/* 各 feature 贡献的状态条目 */}
       {statusBarFeatures.map((feature) => (
@@ -140,11 +140,6 @@ export function StatusBar({ sessionId, surface, services, t }: StatusBarProps): 
           services={services}
         />
       ))}
-
-      {/* 会话标识，未绑定会话时明确说明 */}
-      <span className="shrink-0">
-        {sessionId === '' ? t('shell.noSession') : sessionId.slice(0, 8)}
-      </span>
     </div>
   )
 }
@@ -153,9 +148,9 @@ export function StatusBar({ sessionId, surface, services, t }: StatusBarProps): 
  * 当前文件的路径面包屑。
  *
  * 状态栏只有 22px 高，而路径通常远长于可用宽度，因此不再整块限宽，改为占满
- * 左侧全部空闲宽度并按「文件优先」分配空间：工作区名与文件名不被压缩，中间目录
- * 按由远及近的顺序让位（越靠前的目录压缩权重越大）。空间连首尾都容不下时，
- * 靠右对齐会让最早被牺牲的那部分目录溢出到左侧并被裁掉，文件名始终停在最右端。
+ * 左侧固定条目之后的空闲宽度并按「文件优先」分配空间：工作区名与文件名不被压缩，
+ * 中间目录按由远及近的顺序让位（越靠前的目录压缩权重越大）。靠左排列让路径紧跟
+ * 「IDE / 承载形态」读下来，压缩到极限时仍是前面的目录先消失，文件名留在末尾。
  * @param props 工作区绝对路径与当前文件相对路径
  * @returns 面包屑
  */
@@ -166,7 +161,7 @@ function FileBreadcrumb({ root, path }: { root: string; path: string }): React.R
 
   return (
     <span
-      className="flex min-w-0 flex-1 items-center justify-end gap-1 overflow-hidden"
+      className="flex min-w-0 flex-1 items-center justify-start gap-1 overflow-hidden"
       title={path}
     >
       {/* 工作区名说明文件属于哪个项目，压缩权重排在所有目录之后 */}

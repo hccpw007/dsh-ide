@@ -96,8 +96,6 @@ const SHELL_DICTIONARIES: Record<string, Record<string, string>> = {
     'settings.ideLanguageEn': 'English',
     // 状态栏：变更数标签
     'shell.changes': '变更',
-    // 状态栏：承载面没有绑定会话时的说明
-    'shell.noSession': '未绑定会话',
     // 右侧栏引导页上的入口标题
     'shell.guideTitle': 'IDE',
     // 右侧栏引导页上的入口说明
@@ -311,7 +309,6 @@ const SHELL_DICTIONARIES: Record<string, Record<string, string>> = {
     // 语言选项：强制英文
     'settings.ideLanguageEn': 'English',
     'shell.changes': 'Changes',
-    'shell.noSession': 'No session',
     'shell.guideTitle': 'IDE',
     'shell.guideDescription': 'Project tree, editor, diff, Git and terminal',
     'shell.closeTab': 'Close tab',

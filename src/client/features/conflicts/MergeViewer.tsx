@@ -460,7 +460,7 @@ export function MergeViewer({ t, services, path, onClose }: MergeViewerProps): R
   }
 
   if (model === null || layout === null) {
-    return <div className="flex h-full min-h-0 items-center justify-center bg-code text-xs text-secondary">{t('loading')}</div>
+    return <div className="flex h-full min-h-0 bg-code" />
   }
 
   return (

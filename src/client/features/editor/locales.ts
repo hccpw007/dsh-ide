@@ -7,8 +7,6 @@ import type { LocaleDictionaries } from '../../../common/locale'
 
 export const locales: LocaleDictionaries = {
   zh: {
-    // 加载文件内容时的提示
-    loading: '正在读取文件…',
     // 读取失败时的兜底文案
     loadFailed: '文件读取失败',
     // 编辑器组件（懒加载 chunk）加载失败
@@ -85,7 +83,6 @@ export const locales: LocaleDictionaries = {
     menuCopyFailed: '复制路径失败',
   },
   en: {
-    loading: 'Reading file…',
     loadFailed: 'Failed to read file',
     // 编辑器组件（懒加载 chunk）加载失败
     chunkFailed: 'Failed to load the editor component. Try again in a moment.',

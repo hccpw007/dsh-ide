@@ -673,9 +673,7 @@ export function LogTab({
 
           {root === '' && <div className="p-3 text-xs text-secondary">{t('noSession')}</div>}
           {error !== '' && <div className="border-b border-line1 px-2 py-1.5 text-xs text-danger">{error}</div>}
-          {/* 首屏加载不在列表上方插入提示条：它只闪现一瞬就消失，会让列表整体跳动 */}
-          {actions.busy && <div className="border-b border-line1 px-2 py-1 text-[11px] text-secondary">{t('loading')}</div>}
-
+          {/* 加载进度统一由状态栏承担：列表上方不插提示条，避免闪现一瞬让列表整体跳动 */}
           <CommitList
             t={t}
             commits={visibleCommits}

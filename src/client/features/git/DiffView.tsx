@@ -414,8 +414,6 @@ export function DiffView({
         </div>
       )}
 
-      {state.kind === 'loading' && <div className="p-3 text-xs text-secondary">{t('loading')}</div>}
-
       {state.kind === 'error' && <div className="p-3 text-xs text-danger">{state.message || t('loadFailed')}</div>}
 
       {state.kind === 'binary' && <div className="p-3 text-xs text-secondary">{t('binaryFile')}</div>}

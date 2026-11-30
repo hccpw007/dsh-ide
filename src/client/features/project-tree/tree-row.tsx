@@ -238,7 +238,7 @@ export function RootRowView({ row, selected, onSelect, onToggle, onContextMenu }
 /** 状态行 props。 */
 export interface StatusRowViewProps {
   /** 状态行数据。 */
-  row: Extract<TreeRow, { kind: 'loading' | 'truncated' | 'error' }>
+  row: Extract<TreeRow, { kind: 'truncated' | 'error' }>
   /** 已绑定前缀的翻译函数。 */
   t: Translate
   /** 失败行的重试回调；仅 error 行使用。 */
@@ -246,7 +246,7 @@ export interface StatusRowViewProps {
 }
 
 /**
- * 渲染加载 / 空 / 截断 / 失败状态行。
+ * 渲染截断 / 失败状态行。
  * @param props 见 StatusRowViewProps
  * @returns 单行提示
  */
@@ -267,12 +267,9 @@ export function StatusRowView({ row, t, onRetry }: StatusRowViewProps): React.Re
     )
   }
 
-  const tone = row.kind === 'truncated' ? 'text-warn' : 'text-secondary'
-  const text = row.kind === 'truncated' ? t('truncated') : t('loading')
-
   return (
-    <div key={row.key} className={cn('flex h-[22px] items-center pr-2 text-xs', tone)} style={{ paddingLeft }}>
-      {text}
+    <div key={row.key} className="flex h-[22px] items-center pr-2 text-xs text-warn" style={{ paddingLeft }}>
+      {t('truncated')}
     </div>
   )
 }

@@ -9,6 +9,7 @@ import { Terminal } from '@xterm/xterm'
 import terminalStyles from '@xterm/xterm/css/xterm.css'
 
 import type { TerminalKernel, TerminalKernelModule, TerminalKernelOptions } from './terminal-api'
+import { installTerminalLinks } from './terminal-links'
 
 /** 样式表标记：插件入口卸载时按它统一清理。 */
 const STYLE_MARKER = 'dsh-ide-terminal'
@@ -59,6 +60,9 @@ function create(options: TerminalKernelOptions): TerminalKernel {
   const fit = new FitAddon()
   terminal.loadAddon(fit)
   terminal.open(options.parent)
+
+  // 输出里的 URL 变成可点击链接：终端面板与运行面板共用这份识别规则
+  installTerminalLinks(terminal)
 
   terminal.onData((data) => options.onData(data))
   terminal.onResize(({ cols, rows }) => options.onResize(cols, rows))

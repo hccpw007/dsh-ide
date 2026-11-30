@@ -38,6 +38,8 @@ export interface RunOutputProps {
   onMore(event: React.MouseEvent): void
   /** 终端内核引用，供外层执行滚动到底等操作。 */
   kernelRef: { current: TerminalKernel | null }
+  /** 复制执行的命令；由外层写入剪贴板并给出提示。 */
+  onCopyCommand(command: string): void
   /** 翻译函数：工具条提示跟随 IDE 语言。 */
   t(key: string): string
 }
@@ -48,6 +50,9 @@ export interface RunOutputProps {
  * @returns 工具条 + 输出
  */
 export function RunOutput(props: RunOutputProps): React.ReactElement {
+  /** 当前实例的命令行；没有实例时为 undefined，复制按钮随之隐藏。 */
+  const command = props.process?.command
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-code">
       {/* 工具条：与 IDEA 的服务输出工具条同序 */}
@@ -77,12 +82,22 @@ export function RunOutput(props: RunOutputProps): React.ReactElement {
 
       {/* 执行的命令：启动后作为首行回显，不占工具条。
           未启动（无实例，或实例已退出且没产出任何输出）时整块留空，不显示命令与占位文案 */}
-      {props.process !== undefined && (props.running || props.output !== '') && (
-        <div
-          className="shrink-0 truncate border-b border-line1 px-2 py-1 font-mono text-[11px] text-secondary"
-          title={props.process.command}
-        >
-          {props.process.command}
+      {command !== undefined && (props.running || props.output !== '') && (
+        <div className="flex shrink-0 items-center gap-1.5 border-b border-line1 px-1.5 py-1">
+          {/* 复制命令：把命令行原样放进剪贴板，便于在终端里重跑或改参数 */}
+          <button
+            type="button"
+            title={props.t('copyCommand')}
+            aria-label={props.t('copyCommand')}
+            onClick={() => props.onCopyCommand(command)}
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-secondary transition-colors hover:bg-surface2 hover:text-primary"
+          >
+            {copyIcon()}
+          </button>
+
+          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-secondary" title={command}>
+            {command}
+          </span>
         </div>
       )}
 
@@ -145,6 +160,16 @@ function icon(path: React.ReactNode): React.ReactNode {
 /** 重跑。 */
 function restartIcon(): React.ReactNode {
   return icon(<path d="M13 8a5 5 0 1 1-1.8-3.85M13 2.6v3.2h-3.2" />)
+}
+
+/** 复制命令：两页叠放的方框，线宽与工具条图标一致。 */
+function copyIcon(): React.ReactNode {
+  return (
+    <svg className="shrink-0" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="5.2" y="5.2" width="8.2" height="8.2" rx="1.2" />
+      <path d="M10.8 5.2V3.4a1.2 1.2 0 0 0-1.2-1.2H4.4a1.2 1.2 0 0 0-1.2 1.2v5.2a1.2 1.2 0 0 0 1.2 1.2h.8" />
+    </svg>
+  )
 }
 
 /** 停止：实心方块。 */

@@ -43,6 +43,12 @@ export const locales: LocaleDictionaries = {
     toolbarScrollToEnd: '滚动到末尾',
     // 输出工具条：更多操作
     toolbarMore: '更多操作',
+    // 命令行前的复制按钮
+    copyCommand: '复制运行命令',
+    // 复制成功的通知
+    copied: '已复制',
+    // 复制失败的通知
+    copyFailed: '复制失败',
   },
   en: {
     title: 'Run',
@@ -63,5 +69,8 @@ export const locales: LocaleDictionaries = {
     menuSettings: 'Settings…',
     toolbarScrollToEnd: 'Scroll to End',
     toolbarMore: 'More Actions',
+    copyCommand: 'Copy run command',
+    copied: 'Copied to clipboard',
+    copyFailed: 'Could not copy to clipboard',
   },
 }

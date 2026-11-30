@@ -424,6 +424,23 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
   }, [])
 
   /**
+   * 复制运行的命令。
+   * @param command 命令文本
+   */
+  const copyCommand = useCallback(
+    (command: string): void => {
+      void navigator.clipboard.writeText(command).then(
+        () => services.toast('info', t('copied')),
+        (error: unknown) => {
+          console.error('[dsh-ide] 复制运行命令失败:', error)
+          services.toast('error', t('copyFailed'))
+        },
+      )
+    },
+    [services, t],
+  )
+
+  /**
    * 启动一个配置。
    * @param config 配置
    */
@@ -653,6 +670,7 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
             kernelRef.current?.scrollToBottom()
           }}
           onClear={clearOutput}
+          onCopyCommand={copyCommand}
           onRestart={() => {
             if (activeProcess === undefined) return
             void restart(activeProcess)

@@ -1344,6 +1344,7 @@ var MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 var MAX_STDERR_BYTES = 4 * 1024 * 1024;
 var DEFAULT_TIMEOUT_MS = 3e4;
 var NETWORK_TIMEOUT_MS = 18e4;
+var cancelHandles = /* @__PURE__ */ new Map();
 var GitError = class extends Error {
   /**
    * @param code 稳定错误码
@@ -1418,6 +1419,12 @@ function execGit(repo, args, options = {}) {
         console.error("[dsh-ide] \u7EC8\u6B62 git \u8FDB\u7A0B\u5931\u8D25:", error);
       }
     };
+    let cancelled = false;
+    const cancelHandle = () => {
+      cancelled = true;
+      killChild("SIGTERM");
+    };
+    if (options.cancelable === true) cancelHandles.set(repo, cancelHandle);
     const timer = setTimeout(() => {
       if (settled) return;
       settled = true;
@@ -1463,8 +1470,13 @@ function execGit(repo, args, options = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (cancelHandles.get(repo) === cancelHandle) cancelHandles.delete(repo);
       const stdout = Buffer.concat(out).toString("utf8");
       const stderr = Buffer.concat(err).toString("utf8");
+      if (cancelled) {
+        reject(fail("GIT_CANCELLED", "Operation cancelled"));
+        return;
+      }
       if (code !== 0 && options.allowFailure !== true) {
         reject(fail("GIT_FAILED", stderr.trim() || `git ${argv[0] ?? ""} failed`, stderr));
         return;
@@ -1472,6 +1484,13 @@ function execGit(repo, args, options = {}) {
       resolvePromise({ stdout, stderr, code: code ?? 0 });
     });
   });
+}
+function cancelRepoRun(repo) {
+  const handle = cancelHandles.get(repo);
+  if (handle === void 0) return false;
+  cancelHandles.delete(repo);
+  handle();
+  return true;
 }
 function displayCommand(argv) {
   const quoted = argv.map(
@@ -2214,8 +2233,10 @@ function escapeAuthor(name) {
 
 // src/host/routes/git-write.ts
 import { isAbsolute, sep as sep2 } from "node:path";
-async function run(repo, argv, timeoutMs) {
-  const result = await execGit(repo, argv, timeoutMs === void 0 ? {} : { timeoutMs });
+async function run(repo, argv, timeoutMs, cancelable = timeoutMs === NETWORK_TIMEOUT) {
+  const options = { cancelable };
+  if (timeoutMs !== void 0) options.timeoutMs = timeoutMs;
+  const result = await execGit(repo, argv, options);
   return { command: displayCommand(argv), stdout: result.stdout, stderr: result.stderr };
 }
 var WRITE_METHODS = {
@@ -2263,9 +2284,13 @@ var WRITE_METHODS = {
     const ref = assertRef(bodyString(body, "ref"), "Commit");
     return run(repo, ["checkout", ref, "--", ...readPaths(body)]);
   },
-  /** 检出分支、标签或提交。 */
+  /** 检出分支、标签或提交。
+   *
+   * 大仓库切分支要重建整个工作区，可能跑很久；用户点了状态栏的取消就该立刻停下，
+   * 因此这项本地写操作也登记为可取消。
+   */
   async checkout(repo, body) {
-    return run(repo, ["checkout", assertRef(bodyString(body, "ref"), "Ref")]);
+    return run(repo, ["checkout", assertRef(bodyString(body, "ref"), "Ref")], void 0, true);
   },
   /** 新建并切出分支。 */
   async createBranch(repo, body) {
@@ -2649,6 +2674,15 @@ async function handleGitExec(request, response) {
     }
     if (method === "init") {
       sendOk(response, await serialized(cwd, () => initRepository(cwd)));
+      return;
+    }
+    if (method === "cancel") {
+      const repo2 = await resolveRepository(cwd);
+      if (repo2 === void 0) {
+        sendError(response, "GIT_NOT_REPOSITORY", "The working directory is not a Git repository", 409);
+        return;
+      }
+      sendOk(response, { cancelled: cancelRepoRun(repo2) });
       return;
     }
     const read = READ_METHODS[method];

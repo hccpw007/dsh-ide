@@ -200,7 +200,8 @@ async function syncBucket(bucket: WorkspaceBucket): Promise<void> {
   ) {
     bucket.lastFetchAt = now
 
-    const fetched = await fetchAll(bucket.root)
+    // 定时自动抓取不占用状态栏进度条：那是给用户亲手触发的操作用的
+    const fetched = await fetchAll(bucket.root, { quiet: true })
 
     if (fetched.ok) {
       bucket.failures = 0

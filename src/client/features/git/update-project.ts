@@ -6,11 +6,21 @@
  * 不出现「不同入口行为不一致」；命令回显由 git/api 统一写入控制台。
  */
 import type { ApiResult } from '../../../common/api'
+import { beginTask } from '../../../common/background-tasks'
 import type { Translate } from '../../../types/plugin'
 import type { IdeServices, UpdateProjectMode } from '../../shell/contract'
 import { requestConflicts } from '../conflicts/conflicts-request'
 
-import { fetchAll, merge, readConflictInfo, readRefs, rebase, resetBranch, type GitRunOutput } from './api'
+import {
+  cancelRunningGit,
+  fetchAll,
+  merge,
+  readConflictInfo,
+  readRefs,
+  rebase,
+  resetBranch,
+  type GitRunOutput,
+} from './api'
 
 /** 更新方式直接复用设置契约里的同名类型，避免两处字面量联合各自演化。 */
 export type { UpdateProjectMode }
@@ -56,6 +66,28 @@ async function runStep(action: () => Promise<ApiResult<GitRunOutput>>): Promise<
 }
 
 /**
+ * 在一条更新进度下执行整段流程。
+ *
+ * fetch 与随后的 merge / rebase / reset 属于同一次用户操作，共用一条进度：否则状态栏
+ * 会先闪一下「Fetching…」再消失，中间最慢的合并阶段反而没有提示。取消按钮同样用于
+ * 终止该仓库正在跑的 git 进程。
+ * @param cwd 工作区根
+ * @param label 进度文案
+ * @param steps 流程主体
+ */
+async function withUpdateTask(cwd: string, label: string, steps: () => Promise<void>): Promise<void> {
+  const finishTask = beginTask(label, () => {
+    void cancelRunningGit(cwd)
+  })
+
+  try {
+    await steps()
+  } finally {
+    finishTask()
+  }
+}
+
+/**
  * 把上游更新进当前分支。
  * @param cwd 工作区根
  * @param mode 合并进当前分支，或把当前分支变基到上游之上
@@ -70,6 +102,22 @@ export async function updateProject(
 ): Promise<void> {
   if (cwd === '') return
 
+  await withUpdateTask(cwd, 'Updating…', () => applyUpdate(cwd, mode, services, t))
+}
+
+/**
+ * 更新的各个步骤：读上游、抓远端、合并或变基。
+ * @param cwd 工作区根
+ * @param mode 合并或变基
+ * @param services 工作台服务
+ * @param t 翻译函数
+ */
+async function applyUpdate(
+  cwd: string,
+  mode: UpdateProjectMode,
+  services: UpdateProjectServices,
+  t: Translate,
+): Promise<void> {
   const upstream = await readUpstream(cwd)
 
   // 没有跟踪分支就无从比较，直接提示，避免 git 抛出 "no upstream configured"
@@ -126,6 +174,20 @@ export async function updateProject(
 export async function resetToRemoteBranch(cwd: string, services: UpdateProjectServices, t: Translate): Promise<void> {
   if (cwd === '') return
 
+  await withUpdateTask(cwd, 'Resetting…', () => applyResetToRemoteBranch(cwd, services, t))
+}
+
+/**
+ * 重置的各个步骤：读上游、抓远端、硬重置到上游。
+ * @param cwd 工作区根
+ * @param services 工作台服务
+ * @param t 翻译函数
+ */
+async function applyResetToRemoteBranch(
+  cwd: string,
+  services: UpdateProjectServices,
+  t: Translate,
+): Promise<void> {
   const upstream = await readUpstream(cwd)
 
   if (upstream === '') {

@@ -23,6 +23,15 @@ const DEFAULT_TIMEOUT_MS = 30_000
 /** 网络操作（fetch / pull / push）超时。 */
 const NETWORK_TIMEOUT_MS = 180_000
 
+/**
+ * 各仓库当前可取消命令的终止句柄。
+ *
+ * 同一仓库的网络写是串行的，因此每个仓库只留最后一个句柄即可：新命令覆盖旧值，
+ * 命令结束后清掉；取消请求据此终止正在跑的 git 进程。数量以仓库数为上限，不随
+ * 命令次数增长。
+ */
+const cancelHandles = new Map<string, () => void>()
+
 /** Git 调用的稳定错误码；展示文案由客户端按语言包翻译。 */
 export type GitErrorCode =
   | 'GIT_NOT_INSTALLED'
@@ -30,6 +39,7 @@ export type GitErrorCode =
   | 'GIT_TIMEOUT'
   | 'GIT_OUTPUT_TOO_LARGE'
   | 'GIT_PATH_OUTSIDE_REPOSITORY'
+  | 'GIT_CANCELLED'
 
 /** Git 执行失败，携带可诊断的原始输出。 */
 export class GitError extends Error {
@@ -135,7 +145,7 @@ export function serialized<T>(repo: string, task: () => Promise<T>, lane: QueueL
 export function execGit(
   repo: string,
   args: string[],
-  options: { timeoutMs?: number; allowFailure?: boolean } = {},
+  options: { timeoutMs?: number; allowFailure?: boolean; cancelable?: boolean } = {},
 ): Promise<GitResult> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
@@ -201,6 +211,18 @@ export function execGit(
         console.error('[dsh-ide] 终止 git 进程失败:', error)
       }
     }
+
+    /** 是否由用户取消：close 时据此返回「已取消」而不是一条看不出原因的失败。 */
+    let cancelled = false
+
+    // 可取消命令（网络操作与检出）登记终止句柄，状态栏的取消按钮据此终止进程。
+    // 只保留本仓库最新的一个句柄：同一仓库的写命令按仓库串行，不存在同时两个
+    const cancelHandle = (): void => {
+      cancelled = true
+      killChild('SIGTERM')
+    }
+
+    if (options.cancelable === true) cancelHandles.set(repo, cancelHandle)
 
     const timer = setTimeout(() => {
       if (settled) return
@@ -268,8 +290,19 @@ export function execGit(
       settled = true
       clearTimeout(timer)
 
+      // 句柄仍指向自己时才清：期间可能已开始下一条命令并覆盖了登记
+      if (cancelHandles.get(repo) === cancelHandle) cancelHandles.delete(repo)
+
       const stdout = Buffer.concat(out).toString('utf8')
       const stderr = Buffer.concat(err).toString('utf8')
+
+      // 用户主动取消：单独的错误码，客户端据此提示「已取消」而不是把 git 的
+      // 中断输出当成故障
+      if (cancelled) {
+        reject(fail('GIT_CANCELLED', 'Operation cancelled'))
+
+        return
+      }
 
       if (code !== 0 && options.allowFailure !== true) {
         reject(fail('GIT_FAILED', stderr.trim() || `git ${argv[0] ?? ''} failed`, stderr))
@@ -280,6 +313,22 @@ export function execGit(
       resolvePromise({ stdout, stderr, code: code ?? 0 })
     })
   })
+}
+
+/**
+ * 取消某个仓库正在运行的可取消命令。
+ * @param repo 仓库根
+ * @returns 是否确实终止了正在运行的任务
+ */
+export function cancelRepoRun(repo: string): boolean {
+  const handle = cancelHandles.get(repo)
+
+  if (handle === undefined) return false
+
+  cancelHandles.delete(repo)
+  handle()
+
+  return true
 }
 
 /**

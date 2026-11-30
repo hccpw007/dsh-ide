@@ -13,7 +13,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 
 import { bodyString, readJsonBody } from '../../common/http-body'
 import { sendError, sendOk } from '../../common/http-route'
-import { GitError, forgetRepository, initRepository, resolveRepository, serialized } from '../services/git-service'
+import {
+  cancelRepoRun,
+  forgetRepository,
+  GitError,
+  initRepository,
+  resolveRepository,
+  serialized,
+} from '../services/git-service'
 
 import { READ_METHODS } from './git-read'
 import { NETWORK_WRITE_METHODS, WRITE_METHODS } from './git-write'
@@ -44,6 +51,22 @@ export async function handleGitExec(request: IncomingMessage, response: ServerRe
     // 因此不进方法表、也不经过 resolveRepository，否则永远拿不到仓库根
     if (method === 'init') {
       sendOk(response, await serialized(cwd, () => initRepository(cwd)))
+
+      return
+    }
+
+    // 取消是唯一允许打断其他命令的方法：它不进方法表，也不参与仓库串行队列，
+    // 否则取消请求会排在正在跑的长命令后面，永远等不到执行
+    if (method === 'cancel') {
+      const repo = await resolveRepository(cwd)
+
+      if (repo === undefined) {
+        sendError(response, 'GIT_NOT_REPOSITORY', 'The working directory is not a Git repository', 409)
+
+        return
+      }
+
+      sendOk(response, { cancelled: cancelRepoRun(repo) })
 
       return
     }

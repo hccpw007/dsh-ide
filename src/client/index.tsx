@@ -96,6 +96,8 @@ const SHELL_DICTIONARIES: Record<string, Record<string, string>> = {
     'settings.ideLanguageEn': 'English',
     // 状态栏：变更数标签
     'shell.changes': '变更',
+    // 状态栏：后台任务进度条的取消按钮
+    'shell.taskCancel': '取消后台任务',
     // 右侧栏引导页上的入口标题
     'shell.guideTitle': 'IDE',
     // 右侧栏引导页上的入口说明
@@ -309,6 +311,7 @@ const SHELL_DICTIONARIES: Record<string, Record<string, string>> = {
     // 语言选项：强制英文
     'settings.ideLanguageEn': 'English',
     'shell.changes': 'Changes',
+    'shell.taskCancel': 'Cancel background task',
     'shell.guideTitle': 'IDE',
     'shell.guideDescription': 'Project tree, editor, diff, Git and terminal',
     'shell.closeTab': 'Close tab',

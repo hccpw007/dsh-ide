@@ -35,10 +35,19 @@ export interface GitRunOutput {
  * @param repo 仓库根
  * @param argv 参数数组
  * @param timeoutMs 超时；网络操作需要更长时间
+ * @param cancelable 是否允许用户在状态栏取消；网络操作默认允许
  * @returns 命令行与输出
  */
-async function run(repo: string, argv: string[], timeoutMs?: number): Promise<GitRunOutput> {
-  const result: GitResult = await execGit(repo, argv, timeoutMs === undefined ? {} : { timeoutMs })
+async function run(
+  repo: string,
+  argv: string[],
+  timeoutMs?: number,
+  cancelable = timeoutMs === NETWORK_TIMEOUT,
+): Promise<GitRunOutput> {
+  const options: { timeoutMs?: number; cancelable: boolean } = { cancelable }
+  if (timeoutMs !== undefined) options.timeoutMs = timeoutMs
+
+  const result: GitResult = await execGit(repo, argv, options)
 
   return { command: displayCommand(argv), stdout: result.stdout, stderr: result.stderr }
 }
@@ -97,9 +106,13 @@ export const WRITE_METHODS: Record<string, (repo: string, body: Record<string, u
     return run(repo, ['checkout', ref, '--', ...readPaths(body)])
   },
 
-  /** 检出分支、标签或提交。 */
+  /** 检出分支、标签或提交。
+   *
+   * 大仓库切分支要重建整个工作区，可能跑很久；用户点了状态栏的取消就该立刻停下，
+   * 因此这项本地写操作也登记为可取消。
+   */
   async checkout(repo, body) {
-    return run(repo, ['checkout', assertRef(bodyString(body, 'ref'), 'Ref')])
+    return run(repo, ['checkout', assertRef(bodyString(body, 'ref'), 'Ref')], undefined, true)
   },
 
   /** 新建并切出分支。 */

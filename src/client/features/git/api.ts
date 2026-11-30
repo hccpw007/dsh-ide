@@ -6,6 +6,7 @@
  * 保证面板、工具栏、项目树、弹窗等任意入口执行过的命令都能在控制台看到。
  */
 import { apiPost, LONG_REQUEST_TIMEOUT_MS, type ApiResult } from '../../../common/api'
+import { beginTask } from '../../../common/background-tasks'
 
 import { recordGitConsole } from './console-store'
 
@@ -250,6 +251,36 @@ function call<T>(method: string, cwd: string, params: Record<string, unknown> = 
 }
 
 /**
+ * 需要显示状态栏进度的写方法及其文案。
+ *
+ * 只收可能跑很久的命令：网络操作受远端与网速影响，检出在大仓库里要重建整个工作区；
+ * 暂存、提交这类本地写通常毫秒级，为它们弹进度条只会闪一下。
+ */
+const PROGRESS_LABELS: Record<string, string> = {
+  fetch: 'Fetching…',
+  fetchBranch: 'Fetching…',
+  pull: 'Pulling…',
+  push: 'Pushing…',
+  pushUpToHere: 'Pushing…',
+  updateBranch: 'Updating…',
+  checkout: 'Checking out…',
+  defineRemote: 'Updating remote…',
+}
+
+/**
+ * 请求宿主终止该仓库正在运行的可取消命令。
+ *
+ * 取消走独立请求而不是复用原请求：原请求正被那条长命令占着，等它返回就没有意义了。
+ * 失败只记日志——命令仍会自行结束，进度条由结束函数撤下。
+ * @param cwd 工作区根
+ */
+export async function cancelRunningGit(cwd: string): Promise<void> {
+  const result = await apiPost<{ cancelled: boolean }>('/git/exec', { method: 'cancel', cwd })
+
+  if (!result.ok) console.error('[dsh-ide] 取消后台 git 命令失败:', result.error)
+}
+
+/**
  * 调用一个写方法，并把真实命令行与输出记进 Git 控制台。
  *
  * 记录收在这一层而不是各调用方：面板、主工具栏、项目树右键、分支弹窗都从这里走，
@@ -263,31 +294,46 @@ async function callWrite(
   method: string,
   cwd: string,
   params: Record<string, unknown> = {},
+  options: { quiet?: boolean } = {},
 ): Promise<ApiResult<GitRunOutput>> {
-  const result = await call<GitRunOutput>(method, cwd, params)
+  // quiet 用于后台自动抓取：定时 fetch 不该每隔几秒在状态栏闪一次进度
+  const label = options.quiet === true ? undefined : PROGRESS_LABELS[method]
+  // 进度条随命令结束收起；用户点取消时先让宿主终止进程
+  const finishTask =
+    label === undefined
+      ? null
+      : beginTask(label, () => {
+          void cancelRunningGit(cwd)
+        })
 
-  if (!result.ok) {
-    // 参数在宿主校验阶段就被拒绝时没有真实命令行，退化成方法名以保证记录不丢
+  try {
+    const result = await call<GitRunOutput>(method, cwd, params)
+
+    if (!result.ok) {
+      // 参数在宿主校验阶段就被拒绝时没有真实命令行，退化成方法名以保证记录不丢
+      recordGitConsole({
+        cwd,
+        command: result.error.command ?? `git ${method}`,
+        stdout: '',
+        stderr: result.error.message,
+        ok: false,
+      })
+
+      return result
+    }
+
     recordGitConsole({
       cwd,
-      command: result.error.command ?? `git ${method}`,
-      stdout: '',
-      stderr: result.error.message,
-      ok: false,
+      command: result.value.command,
+      stdout: result.value.stdout,
+      stderr: result.value.stderr,
+      ok: true,
     })
 
     return result
+  } finally {
+    finishTask?.()
   }
-
-  recordGitConsole({
-    cwd,
-    command: result.value.command,
-    stdout: result.value.stdout,
-    stderr: result.value.stderr,
-    ok: true,
-  })
-
-  return result
 }
 
 /** 读取仓库状态。 */
@@ -590,9 +636,13 @@ export function createPatch(cwd: string, hash: string): Promise<ApiResult<{ patc
   return call<{ patch: string }>('formatPatch', cwd, { ref: hash })
 }
 
-/** 获取远端引用。 */
-export function fetchAll(cwd: string): Promise<ApiResult<GitRunOutput>> {
-  return callWrite('fetch', cwd)
+/**
+ * 获取远端引用。
+ * @param cwd 工作区根
+ * @param options quiet：后台自动抓取时不显示状态栏进度
+ */
+export function fetchAll(cwd: string, options: { quiet?: boolean } = {}): Promise<ApiResult<GitRunOutput>> {
+  return callWrite('fetch', cwd, {}, options)
 }
 
 /** 抓取指定分支的远端更新；remote/branch 为空时抓取全部远端。 */

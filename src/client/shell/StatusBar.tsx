@@ -1,13 +1,16 @@
 /**
  * 状态栏。
  *
- * 左侧是工作台标识、承载形态与当前文件路径面包屑，右侧是各 feature 贡献的条目：
- * Git 分支与变更数、光标位置、运行中的进程。条目一律可点击，点了就跳到对应工具窗口。
+ * 左侧是工作台标识、承载形态与当前文件路径面包屑，右侧是各 feature 贡献的条目
+ * 与后台任务进度：git 的 fetch / push / checkout 执行期间在行尾显示进度条，点取消
+ * 即终止命令。条目一律可点击，点了就跳到对应工具窗口。
  */
 import React, { useMemo, useSyncExternalStore } from 'react'
 
+import { dismissTask, subscribeTasks, visibleTask } from '../../common/background-tasks'
 import { cn } from '../../common/cn'
 import { openIdeContextMenu } from '../../common/context-menu'
+import { TaskIndicator } from '../../common/TaskIndicator'
 import type { Translate } from '../../types/plugin'
 import { fileIcon } from '../features/project-tree/file-icons'
 import { folderIcon } from '../features/project-tree/icons'
@@ -88,6 +91,8 @@ export function StatusBar({ sessionId, surface, services, t }: StatusBarProps): 
   const gitStatus = useGitStatus(services)
   const activeFile = useActiveFile(services)
   const root = useRoot(services)
+  // 后台任务：与界面状态无关的全局进度，直接订阅登记表而不是走服务总线
+  const task = useSyncExternalStore(subscribeTasks, visibleTask, visibleTask)
 
   return (
     <div
@@ -140,6 +145,15 @@ export function StatusBar({ sessionId, surface, services, t }: StatusBarProps): 
           services={services}
         />
       ))}
+
+      {/* 后台任务进度：git 网络命令与检出执行期间显示，点取消终止命令 */}
+      {task !== null && (
+        <TaskIndicator
+          label={task.label}
+          cancelLabel={t('shell.taskCancel')}
+          onCancel={() => dismissTask(task.id)}
+        />
+      )}
     </div>
   )
 }

@@ -20,7 +20,6 @@ import {
   fetchAll,
   fetchBranch,
   merge,
-  push,
   rebase,
   updateBranch,
   type GitCompareFile,
@@ -56,6 +55,13 @@ export interface BranchActionDeps {
   rename(branch: string): void
   /** 打开新建工作树对话框。 */
   worktree(ref: string): void
+  /**
+   * 打开推送对话框。
+   *
+   * Push... 与 IDEA 一致是「先确认再推送」的动作：待推送区间、目标远端与标签范围
+   * 都要在弹窗里过一眼，直接跑 push 会让用户看不到推了什么。
+   */
+  openPush(): void
   /**
    * 打开两个引用之间的差异窗口。
    * @param left 比较基准
@@ -170,7 +176,8 @@ export async function runBranchAction(
   }
 
   if (id === 'push') {
-    if (await deps.run(() => push(deps.root))) deps.services.toast('info', deps.t('pushSuccess'))
+    // 推送是带确认步骤的动作：交给调用方打开推送对话框，而不是在这里直接跑 git push
+    deps.openPush()
 
     return
   }

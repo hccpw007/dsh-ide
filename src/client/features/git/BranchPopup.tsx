@@ -550,6 +550,8 @@ export function BranchPopup({
       newBranch: openNewBranch,
       rename: openRename,
       worktree: openWorktree,
+      // 分支菜单里的 Push... 与顶部固定动作同一个入口：由调用方先关弹窗再打开推送对话框
+      openPush: onRequestPush,
       compare: (left, right, files) => {
         // 比较窗口的差异视图依赖设置订阅与打开文件能力，聊天页没有这些能力
         if (services.settings === undefined) {
@@ -580,7 +582,7 @@ export function BranchPopup({
         })
       },
     }),
-    [actionServices, openNewBranch, openRename, openWorktree, refs, reload, root, run, services, t],
+    [actionServices, onRequestPush, openNewBranch, openRename, openWorktree, refs, reload, root, run, services, t],
   )
 
   /** 分支菜单文案走 git 语言包：菜单模块按无前缀 key 调用，这里补上命名空间。 */

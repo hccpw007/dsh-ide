@@ -1,9 +1,10 @@
 /**
  * 顶部工具栏的 Git 与视图动作。
  *
- * Add 依赖项目树选中项与 Git 状态（决定能不能点），其余按钮要么打开弹窗
- * （Commit / Rollback），要么把动作转成服务总线上的意图（Push 打开推送弹窗，
- * Show Diff 打开编辑器差异，Show History 打开 Git 面板的文件历史页签）。
+ * Add 依赖项目树选中项与 Git 状态（决定能不能点）；Show Diff 的动作对象按最后聚焦的
+ * 区域取——文件区的项目树选中项、编辑区的活动文件、Git 面板里选中的变更文件，三者都
+ * 要求该文件确实有变更。其余按钮要么打开弹窗（Commit / Rollback），要么把动作转成
+ * 服务总线上的意图（Push 打开推送弹窗，Show History 打开 Git 面板的文件历史页签）。
  * 刷新按钮留在主工具栏，这里不含它。
  */
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
@@ -19,6 +20,7 @@ import { CommitDialog } from '../../features/git/CommitDialog'
 import { clockIcon } from '../../features/git/icons-ui'
 import { nodeLineIcon, pushIcon, rollbackIcon, updateIcon } from '../../features/git/icons-vcs'
 import { PushDialog } from '../../features/git/PushDialog'
+import { subscribePushDialog, takePushDialogRequest } from '../../features/git/push-request'
 import { RollbackDialog } from '../../features/git/RollbackDialog'
 import type { WorkbenchServices } from '../services'
 
@@ -37,6 +39,17 @@ export interface GitActionsProps {
   busy: boolean
   /** 打开 Update Project 对话框。 */
   onRequestUpdate(): void
+}
+
+/**
+ * Show Diff 的目标文件。
+ *
+ * `staged` 为 null 表示来源只提供了路径（项目树、编辑器），需要读一次 Git 状态判断
+ * 差异该看工作区还是索引区；Git 面板本身知道选中项属于哪一组，直接带上。
+ */
+interface DiffTarget {
+  path: string
+  staged: boolean | null
 }
 
 /**
@@ -73,6 +86,13 @@ export function GitActions({
     return subscribeConflicts(setConflictsRequest)
   }, [])
 
+  // 推送请求来自 Git 面板的分支菜单：先取一次挂载前的待办，再订阅后续请求；对话框只有一个实例
+  useEffect(() => {
+    if (takePushDialogRequest()) setPushOpen(true)
+
+    return subscribePushDialog(() => setPushOpen(true))
+  }, [])
+
   /** Commit 弹窗的翻译函数必须稳定，否则弹窗内的回调会反复重建。 */
   const gitTranslate = useMemo(() => featureTranslate(t, 'git'), [t])
 
@@ -81,11 +101,23 @@ export function GitActions({
   const subscribeSelection = useCallback((listener: () => void) => services.subscribeSelection(listener), [services])
   const subscribeGitStatus = useCallback((listener: () => void) => services.subscribeGitStatus(listener), [services])
   const subscribeActiveFile = useCallback((listener: () => void) => services.subscribeActiveFile(listener), [services])
+  const subscribeFocusArea = useCallback((listener: () => void) => services.subscribeFocusArea(listener), [services])
+  const subscribeGitPanelSelection = useCallback(
+    (listener: () => void) => services.subscribeGitPanelSelection(listener),
+    [services],
+  )
 
   const selection = useSyncExternalStore(subscribeSelection, () => services.selection(), () => services.selection())
   const gitStatus = useSyncExternalStore(subscribeGitStatus, () => services.gitStatus(), () => services.gitStatus())
-  // 编辑器当前文件：Show History 以它为对象，打开的页签标题也取它的路径
+  // 编辑器当前文件：Show History 以它为对象，Show Diff 在焦点位于编辑区时以它为对象
   const activeFile = useSyncExternalStore(subscribeActiveFile, () => services.activeFile(), () => services.activeFile())
+  // 焦点区域与 Git 面板选中项：决定 Show Diff 的对象与可用状态
+  const focusArea = useSyncExternalStore(subscribeFocusArea, () => services.focusArea(), () => services.focusArea())
+  const gitPanelSelection = useSyncExternalStore(
+    subscribeGitPanelSelection,
+    () => services.gitPanelSelection(),
+    () => services.gitPanelSelection(),
+  )
 
   /**
    * 选中项是否可以加入索引。
@@ -103,19 +135,39 @@ export function GitActions({
     selection === null ? t('git.addRequiresSelection') : canAdd ? undefined : t('git.addNothingToAdd')
 
   /**
-   * Show Diff 不可用的原因；undefined 表示可以对选中项查看差异。
+   * Show Diff 的当前对象：按最后聚焦的区域在项目树、编辑区、Git 面板之间取。
    *
-   * 只有选中单个文件、且它在 Git 里确实有变更时才有差异可看：目录、没有选中项、
-   * 与版本库一致的普通文件都没有可比对的两侧内容。
+   * 焦点在编辑区时用活动文件而不是项目树选中项——用户正在看的那篇文件才是要比对的；
+   * 焦点在 Git 面板时用面板里选中的变更文件。三者都只认单个文件：目录、空选中项与
+   * 差异/设置这类非文件标签都没有可比对的两侧内容。
    */
-  const diffUnavailable =
-    selection === null
-      ? t('shell.diffRequiresSelection')
-      : selection.directory
-        ? t('shell.diffRequiresFile')
-        : gitStatus.get(selection.path) === undefined
-          ? t('shell.diffNoChanges')
-          : undefined
+  const diffTarget = useMemo<DiffTarget | null>(() => {
+    if (focusArea === 'git') {
+      return gitPanelSelection === null ? null : { path: gitPanelSelection.path, staged: gitPanelSelection.staged }
+    }
+
+    if (focusArea === 'editor') {
+      return activeFile === null ? null : { path: activeFile, staged: null }
+    }
+
+    // 文件区，以及还没聚焦过任何区域时的默认行为：沿用项目树选中项
+    if (selection === null || selection.directory) return null
+
+    return { path: selection.path, staged: null }
+  }, [activeFile, focusArea, gitPanelSelection, selection])
+
+  /** Show Diff 不可用的原因；undefined 表示可以对当前焦点对象查看差异。 */
+  const diffUnavailable = useMemo(() => {
+    if (diffTarget === null) {
+      if (focusArea === 'git') return t('shell.diffRequiresGitSelection')
+      if (focusArea === 'editor') return t('shell.diffRequiresOpenFile')
+
+      return selection === null ? t('shell.diffRequiresSelection') : t('shell.diffRequiresFile')
+    }
+
+    // 与版本库一致的文件没有可比对的两侧内容；三类来源用同一份 Git 状态判定
+    return gitStatus.get(diffTarget.path) === undefined ? t('shell.diffNoChanges') : undefined
+  }, [diffTarget, focusArea, gitStatus, selection, t])
 
   /** 把项目树选中项加入 Git 索引；完成后在右下角提示结果。 */
   const addSelected = useCallback((): void => {
@@ -128,15 +180,22 @@ export function GitActions({
   }, [root, selection, services, t])
 
   /**
-   * 在编辑区打开选中文件的差异。
+   * 在编辑区打开当前焦点对象的差异。
    *
-   * 改动可能只在索引区（已暂存）也可能在工作区：两者取不同版本的右侧文本。
-   * 用一次状态读取决定取哪边，否则对已全部暂存的文件会打开一份「没有差异」。
+   * 改动可能只在索引区（已暂存）也可能在工作区：Git 面板的选中项自带归属，直接用；
+   * 项目树与编辑器只有路径，读一次状态后再决定取哪边，否则对已全部暂存的文件会
+   * 打开一份「没有差异」。
    */
-  const showSelectedDiff = useCallback((): void => {
-    if (selection === null || selection.directory) return
+  const showTargetDiff = useCallback((): void => {
+    if (diffTarget === null) return
 
-    const path = selection.path
+    const { path, staged } = diffTarget
+
+    if (staged !== null) {
+      services.openDiff({ kind: 'worktree', path, staged })
+
+      return
+    }
 
     void readStatus(root)
       .then((result) => {
@@ -156,7 +215,7 @@ export function GitActions({
         console.error('[dsh-ide] 读取 Git 状态失败，改为打开工作区差异:', error)
         services.openDiff({ kind: 'worktree', path, staged: false })
       })
-  }, [root, selection, services])
+  }, [diffTarget, root, services])
 
   /**
    * 打开提交弹窗。
@@ -216,8 +275,9 @@ export function GitActions({
         {nodeLineIcon()}
       </ToolButton>
 
-      {/* 显示差异：在编辑区打开选中文件的差异，正文与 Git 面板的内嵌差异同一套 */}
-      <ToolButton label={t('shell.showDiff')} unavailable={diffUnavailable} onClick={showSelectedDiff}>
+      {/* 显示差异：按最后聚焦的区域取对象（文件区选中项 / 编辑区活动文件 / Git 面板选中项），
+          正文与 Git 面板的内嵌差异同一套 */}
+      <ToolButton label={t('shell.showDiff')} unavailable={diffUnavailable} onClick={showTargetDiff}>
         {swapArrowsIcon()}
       </ToolButton>
 

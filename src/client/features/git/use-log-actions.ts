@@ -31,6 +31,7 @@ import { createWorktree, defaultWorktreePath, runBranchAction, type BranchAction
 import { branchContextFrom, branchMenuItems, type BranchMenuContext } from './branch-menus'
 import { commitMenuContext, neighbourCommit, writePatch } from './commit-actions'
 import { toggleFavorite } from './favorites'
+import { requestPushDialog } from './push-request'
 import { commitMenuItems } from './log-menus'
 import type { CompareState, PromptState } from './log-state'
 import type { MenuState } from './menu'
@@ -412,6 +413,7 @@ export function useLogActions(deps: LogActionDeps): LogActions {
       newBranch: openNewBranch,
       rename: openRename,
       worktree: openWorktree,
+      openPush: requestPushDialog,
       compare: (left, right, files) => {
         setCompare({
           title: t('compareTitle').replace('{left}', left).replace('{right}', right),

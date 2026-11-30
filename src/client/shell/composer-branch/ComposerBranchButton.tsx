@@ -19,6 +19,7 @@ import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore 
 import { createPortal } from 'react-dom'
 
 import { cn } from '../../../common/cn'
+import { subscribeTasks, visibleTask } from '../../../common/background-tasks'
 import { ConfirmDialog, type ConfirmRequest } from '../../common/ConfirmDialog'
 import { notifyGitActivity, subscribeGitActivity } from '../../../common/git-activity'
 import { featureTranslate } from '../../../common/locale'
@@ -33,7 +34,7 @@ import {
 import { readStatus } from '../../features/git/api'
 import { BranchPopup, POPUP_HEIGHT, type BranchPopupServices } from '../../features/git/BranchPopup'
 import { GitDialogs, type GitDialogKind } from '../../features/git/GitDialogs'
-import { chevronDownIcon } from '../../features/git/icons-ui'
+import { chevronDownIcon, spinnerIcon } from '../../features/git/icons-ui'
 import { branchIcon, pushIcon, updateIcon } from '../../features/git/icons-vcs'
 import { resetToRemoteBranch, updateProject } from '../../features/git/update-project'
 import { UpdateProjectDialog } from '../../features/git/UpdateProjectDialog'
@@ -85,6 +86,13 @@ export function ComposerBranchButton({
     () => readSessionCwd(sessionId),
     () => readSessionCwd(sessionId),
   )
+  /**
+   * 正在进行的后台 Git 任务。
+   *
+   * 聊天页没有状态栏，fetch / update / push 的进度原本只有工作台可见；这里订阅同一份
+   * 登记表，把按钮上的同步箭头换成转圈，用户点完就能看到仓库正在忙。
+   */
+  const task = useSyncExternalStore(subscribeTasks, visibleTask, visibleTask)
   const [branch, setBranch] = useState('')
   /** 本地领先上游的提交数；0 表示没有待推送的提交。 */
   const [ahead, setAhead] = useState(0)
@@ -450,31 +458,37 @@ export function ComposerBranchButton({
           </span>
         )}
 
-        {/* 同步状态：蓝色斜向下箭头 = 远端有未合并的提交，绿色斜向上箭头 = 本地有未推送的提交 */}
-        {(behind > 0 || ahead > 0) && (
-          <span className="flex shrink-0 items-center">
-            {behind > 0 && (
-              <span
-                title={t('git.commitsToPull').replace('{count}', String(behind))}
-                className="flex items-center text-[color:var(--ide-ic-blue)]"
-              >
-                {updateIcon(12, 1.5)}
-              </span>
-            )}
-
-            {/* 图标自带左右留白，两个箭头相邻时用负边距抵消，视觉上才真正挨在一起 */}
-            {ahead > 0 && (
-              <span
-                title={t('git.commitsToPush').replace('{count}', String(ahead))}
-                className={cn(
-                  'flex items-center text-[color:var(--ide-vcs-added)]',
-                  behind > 0 ? '-ml-[1px]' : undefined,
-                )}
-              >
-                {pushIcon(12, 1.5)}
-              </span>
-            )}
+        {/* 同步状态：后台命令进行中换成转圈，结束后还原成 蓝下箭头 / 绿上箭头 */}
+        {task !== null ? (
+          <span title={task.label} className="flex shrink-0 animate-spin items-center text-secondary">
+            {spinnerIcon()}
           </span>
+        ) : (
+          (behind > 0 || ahead > 0) && (
+            <span className="flex shrink-0 items-center">
+              {behind > 0 && (
+                <span
+                  title={t('git.commitsToPull').replace('{count}', String(behind))}
+                  className="flex items-center text-[color:var(--ide-ic-blue)]"
+                >
+                  {updateIcon(12, 1.5)}
+                </span>
+              )}
+
+              {/* 图标自带左右留白，两个箭头相邻时用负边距抵消，视觉上才真正挨在一起 */}
+              {ahead > 0 && (
+                <span
+                  title={t('git.commitsToPush').replace('{count}', String(ahead))}
+                  className={cn(
+                    'flex items-center text-[color:var(--ide-vcs-added)]',
+                    behind > 0 ? '-ml-[1px]' : undefined,
+                  )}
+                >
+                  {pushIcon(12, 1.5)}
+                </span>
+              )}
+            </span>
+          )
         )}
 
         {chevronDownIcon(14)}

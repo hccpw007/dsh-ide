@@ -58,6 +58,13 @@ export interface LocalChangesProps {
   services: IdeServices
   /** 工作区根。 */
   root: string
+  /**
+   * 本页签当前是否可见。
+   *
+   * Git 面板的页签切走只隐藏不卸载（保活折叠状态与选中项），因此选中项要按可见性
+   * 决定是否对外生效：切到其它页签后顶部 Show Diff 不该还能点。
+   */
+  active: boolean
 }
 
 /**
@@ -65,7 +72,7 @@ export interface LocalChangesProps {
  * @param props 见 LocalChangesProps
  * @returns 变更列表与内嵌差异
  */
-export function LocalChanges({ t, services, root }: LocalChangesProps): React.ReactElement {
+export function LocalChanges({ t, services, root, active }: LocalChangesProps): React.ReactElement {
   const [status, setStatus] = useState<GitStatus | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -146,12 +153,15 @@ export function LocalChanges({ t, services, root }: LocalChangesProps): React.Re
     setSelected({ path: next.path, staged: next.staged })
   }, [])
 
-  // 选中项同步给总线：焦点在 Git 面板时，顶部 Show Diff 以它为动作对象
+  // 选中项同步给总线：焦点在 Git 面板时，顶部 Show Diff 以它为动作对象；
+  // 本页签被切走（保活但隐藏）时上报 null，否则按钮会继续指向看不见的选中项
   useEffect(() => {
-    services.setGitPanelSelection(selected === null ? null : { path: selected.path, staged: selected.staged })
-  }, [selected, services])
+    const source = active ? selected : null
 
-  // 面板卸载（切页签、收起底部面板、换工作区）时清空选中项，
+    services.setGitPanelSelection(source === null ? null : { path: source.path, staged: source.staged })
+  }, [active, selected, services])
+
+  // 面板卸载（收起底部面板、换工作区）时清空选中项，
   // 顶部按钮不该继续指向一个已经不在界面上的文件
   useEffect(() => () => services.setGitPanelSelection(null), [services])
 

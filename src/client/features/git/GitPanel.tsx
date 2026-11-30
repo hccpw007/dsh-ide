@@ -455,7 +455,15 @@ export function GitPanel({ t, rootT, sessionId, services }: FeatureViewProps): R
                 t={rootT}
                 className="flex h-full flex-col items-center justify-center gap-2 p-4 text-xs"
               >
-                {tab.id === 'local' && <LocalChanges t={t} services={services} root={root} />}
+                {tab.id === 'local' && (
+                  <LocalChanges
+                    t={t}
+                    services={services}
+                    root={root}
+                    // 保活页签用可见性决定选中项是否对外生效
+                    active={tab.id === activeTab?.id}
+                  />
+                )}
                 {tab.id === 'shelf' && <ShelfTab t={t} services={services} root={root} />}
                 {tab.id === 'log' && (
                   <LogTab

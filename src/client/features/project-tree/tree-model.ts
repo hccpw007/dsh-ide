@@ -49,7 +49,7 @@ export type TreeRow =
       /** 层数固定为 0。 */
       depth: number
     }
-  | { kind: 'truncated'; key: string; depth: number }
+  | { kind: 'loading' | 'truncated'; key: string; depth: number }
   | { kind: 'error'; key: string; depth: number; retryPath: string; message: string }
 
 /** 可聚焦的目录项行。 */
@@ -181,9 +181,9 @@ export function buildRows(
 ): TreeRow[] {
   const state = options.directories[parent]
 
-  // 尚未读到目录内容时先不占行：树里插入「加载中」会随读取完成凭空消失，
-  // 让下面所有行跳一下；读取失败的失败行与截断提示仍然保留
-  if (state === undefined || state.status === 'loading') return []
+  if (state === undefined || state.status === 'loading') {
+    return [{ kind: 'loading', key: `loading:${parent}`, depth }]
+  }
 
   if (state.status === 'error') {
     return [

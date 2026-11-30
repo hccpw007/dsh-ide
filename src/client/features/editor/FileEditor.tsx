@@ -653,6 +653,8 @@ export function FileEditor({
 
   return (
     <div className="group/editor relative flex h-full min-h-0 flex-col bg-code">
+      {status === 'loading' && <div className="p-3 text-xs text-secondary">{t('loading')}</div>}
+
       {status === 'error' && <div className="p-3 text-xs text-danger">{errorText || t('loadFailed')}</div>}
 
       {/* 超大文件说明：内容不全，明确告知 */}

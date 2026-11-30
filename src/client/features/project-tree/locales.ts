@@ -19,6 +19,8 @@ export const locales: LocaleDictionaries = {
     noChanges: '没有变更的文件',
     // 可见行超过上限时提示只渲染了前一部分
     rowsTruncated: '内容过多，只显示前 2000 行',
+    // 目录加载中的状态行
+    loading: '加载中…',
     // 目录读取失败的状态行
     loadFailed: '读取失败',
     // 失败行的重试按钮
@@ -134,6 +136,7 @@ export const locales: LocaleDictionaries = {
     noChanges: 'No changed files',
     // 可见行超过上限时提示只渲染了前一部分
     rowsTruncated: 'Too many entries, showing the first 2000 rows only',
+    loading: 'Loading…',
     loadFailed: 'Failed to read',
     retry: 'Retry',
     truncated: 'Too many entries, showing first 2000',

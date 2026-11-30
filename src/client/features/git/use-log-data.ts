@@ -6,6 +6,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { beginTask } from '../../../common/background-tasks'
+
 import { readAuthors, readGitUser, readLog, readRefs, type GitCommit, type GitRefs } from './api'
 
 /**
@@ -120,16 +122,24 @@ export function useLogData(root: string, branch: string, pathFilter: string, aut
 
       if (!append) setLoading(true)
 
-      const result = await readLog(root, {
-        // 分支过滤为空就代表所有分支：与 IDEA 一致，此时按 --all 列出全部历史
-        all: branch === '',
-        branch,
-        path: pathFilter,
-        // 作者过滤下推到 git，分页之外的历史同样会被筛到
-        author,
-        skip,
-        limit: COMMIT_LIMIT,
-      })
+      // 读取进度显示在状态栏：Log 面板里不再插「Loading…」提示条，避免列表整体跳动
+      const finishTask = beginTask('Loading commits…')
+      let result: Awaited<ReturnType<typeof readLog>>
+
+      try {
+        result = await readLog(root, {
+          // 分支过滤为空就代表所有分支：与 IDEA 一致，此时按 --all 列出全部历史
+          all: branch === '',
+          branch,
+          path: pathFilter,
+          // 作者过滤下推到 git，分页之外的历史同样会被筛到
+          author,
+          skip,
+          limit: COMMIT_LIMIT,
+        })
+      } finally {
+        finishTask()
+      }
 
       // 已经有更新的请求在飞（或已完成）：这份响应属于旧条件，直接丢弃
       if (sequence !== requestSequence.current) return

@@ -126,6 +126,8 @@ export const locales: LocaleDictionaries = {
     binaryFile: '二进制文件无法在这里合并',
     // 冲突文件超过三栏合并的规模上限
     tooLargeToMerge: '冲突文件过大，请直接用文本编辑器解决',
+    // 读取中的占位
+    loading: '正在读取…',
     // 读取冲突文件失败
     readFailed: '无法读取冲突文件',
     // 保存合并结果失败
@@ -217,6 +219,7 @@ export const locales: LocaleDictionaries = {
     binaryFile: 'Binary files cannot be merged here',
     // 冲突文件超过三栏合并的规模上限
     tooLargeToMerge: 'This conflicted file is too large for the merge view; edit it as plain text',
+    loading: 'Loading…',
     readFailed: 'Could not read the conflicted file',
     saveFailed: 'Could not save the merge result',
     unresolvedBeforeSave: '{count} conflicts are still unresolved',

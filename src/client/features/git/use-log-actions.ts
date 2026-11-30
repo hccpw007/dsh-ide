@@ -87,8 +87,6 @@ export interface LogActionDeps {
 
 /** 动作 hook 的返回值。 */
 export interface LogActions {
-  /** 是否有写操作在进行。 */
-  busy: boolean
   /** 执行一次写操作并刷新列表；返回是否成功。 */
   run(action: () => Promise<ApiResult<GitRunOutput>>): Promise<boolean>
   /** 左侧树选中项的分支上下文；null 表示没有选中任何行。 */
@@ -172,8 +170,6 @@ export function useLogActions(deps: LogActionDeps): LogActions {
     visibleCommits,
   } = deps
 
-  const [busy, setBusy] = useState(false)
-
   /**
    * 执行一次写操作并刷新列表；命令与控制台记录由 api 层统一处理。
    * @param action 实际调用
@@ -181,26 +177,20 @@ export function useLogActions(deps: LogActionDeps): LogActions {
    */
   const run = useCallback(
     async (action: () => Promise<ApiResult<GitRunOutput>>): Promise<boolean> => {
-      setBusy(true)
+      const result = await action()
 
-      try {
-        const result = await action()
+      if (!result.ok) {
+        setError(result.error.message)
 
-        if (!result.ok) {
-          setError(result.error.message)
-
-          return false
-        }
-
-        setError('')
-        await refresh()
-        services.refreshGitStatus()
-        services.invalidate()
-
-        return true
-      } finally {
-        setBusy(false)
+        return false
       }
+
+      setError('')
+      await refresh()
+      services.refreshGitStatus()
+      services.invalidate()
+
+      return true
     },
     [refresh, services, setError],
   )
@@ -644,7 +634,6 @@ export function useLogActions(deps: LogActionDeps): LogActions {
   }, [root, selectionContext, setFavorites])
 
   return {
-    busy,
     run,
     openNewBranch,
     openCommitMenu,

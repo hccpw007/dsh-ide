@@ -2725,6 +2725,7 @@ function launchSpec(shell, command) {
 function launchEnv() {
   const env = { ...process.env };
   delete env.FORCE_COLOR;
+  delete env.NO_COLOR;
   if (env.TERM === void 0 || env.TERM === "" || env.TERM === "dumb") env.TERM = "xterm-256color";
   if (env.COLORTERM === void 0 || env.COLORTERM === "") env.COLORTERM = "truecolor";
   return env;

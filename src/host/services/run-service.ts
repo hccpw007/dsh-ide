@@ -171,8 +171,8 @@ function launchSpec(shell: string, command: string): LaunchSpec {
 /**
  * 构造子进程环境变量。
  *
- * PTY 下必须让工具自己判断终端能力：`FORCE_COLOR` 会覆盖它们的探测结果，把本该
- * 彩色的输出压成纯文本。
+ * PTY 下必须让工具自己判断终端能力：`FORCE_COLOR` 与 `NO_COLOR` 都会覆盖它们的
+ * 探测结果——前者强制上色、后者强制去色，两种都会让输出偏离真实终端。
  *
  * TERM 要连 `dumb` 一起覆盖：宿主进程常常跑在没有终端的环境里（`TERM=dumb`），
  * 继承下去会让 dotnet、npm 这些工具认定「终端不支持颜色」而输出纯文本。
@@ -182,6 +182,9 @@ function launchEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env }
 
   delete env.FORCE_COLOR
+  // 宿主从终端里启动时可能带着 NO_COLOR：它会让命令在 PTY 里也输出纯文本，
+  // 与终端面板同一命令的样子不一致
+  delete env.NO_COLOR
 
   // dumb / 空串都表示「无终端能力」，与真实终端面板的环境不符
   if (env.TERM === undefined || env.TERM === '' || env.TERM === 'dumb') env.TERM = 'xterm-256color'

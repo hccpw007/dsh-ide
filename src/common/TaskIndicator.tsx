@@ -31,7 +31,7 @@ export function TaskIndicator({ label, cancelLabel, onCancel }: TaskIndicatorPro
       <span className="shrink-0 text-[12px] text-secondary">{label}</span>
 
       {/* 不确定进度条：滑块循环滑动，只表示命令还在跑 */}
-      <span className="relative h-[5px] w-[170px] shrink-0 overflow-hidden rounded-full bg-line2">
+      <span className="relative h-[5px] w-[96px] shrink-0 overflow-hidden rounded-full bg-line2">
         <span className="ide-task-bar absolute inset-y-0 left-0 w-2/5 rounded-full bg-actionblue" />
       </span>
 

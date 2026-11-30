@@ -25,6 +25,26 @@ const DEFAULT_PTY_COLS = 200
 /** PTY 的默认行数。 */
 const DEFAULT_PTY_ROWS = 50
 
+/** PTY 列数下限：再窄的终端连一行命令都放不下。 */
+const MIN_PTY_COLS = 20
+
+/** PTY 列数上限：防止客户端传来异常值把 PTY 撑爆。 */
+const MAX_PTY_COLS = 500
+
+/** PTY 行数下限：低于这个值，命令的表格与进度条会错乱。 */
+const MIN_PTY_ROWS = 8
+
+/** PTY 行数上限：同理，避免异常值。 */
+const MAX_PTY_ROWS = 200
+
+/** PTY 行列数。 */
+export interface PtySize {
+  /** 列数。 */
+  cols: number
+  /** 行数。 */
+  rows: number
+}
+
 /**
  * 已结束实例的保留上限。
  *
@@ -114,24 +134,54 @@ function shellPath(configured: string): string {
 /**
  * PTY 模式下给子进程 stdin 用的额外文件描述符。
  *
- * 见 `PTY_WRAPPER` 里的 ` <&3`：父进程一直持有这个管道的写端，子进程读 stdin
+ * 见 `ptyWrapper` 里的 ` <&3`：父进程一直持有这个管道的写端，子进程读 stdin
  * 就只会阻塞而不会读到 EOF。
  */
 const PTY_STDIN_FD = 3
 
 /**
- * PTY 包装脚本。
+ * 生成 PTY 包装脚本。
  *
  * `$0` 是登录 shell、`$1` 是用户命令串：两者都由 argv 传入，因此这里不需要把命令
  * 拼进脚本文本，注入面与直接 `spawn(shell, ['-lc', command])` 完全相同。
  * `stty` 先设好行列，否则 PTY 默认 0×0，进度条会挤成一行。
  *
+ * 行列必须跟随运行面板的实际尺寸：`vite` 这类工具清屏时按 `stdout.rows` 输出等量
+ * 换行把旧内容顶出屏幕，PTY 行数与面板行数不一致时旧内容只会被推开一段距离，
+ * 面板中央就会留下一大块空白。
+ *
  * 最后的 ` <&3` 把子进程的 stdin 接到父进程持有的管道上，不能用 PTY 自己的 stdin：
  * macOS 的 `script` 只接受 `/dev/null` 作 stdin（其它类型会报 tcgetattr 失败），而它
  * 从 `/dev/null` 读到 EOF 后会把 `^D` 写进 PTY，子进程的 stdin 随即 EOF——`vite`、
  * `npm run` 这类工具检测到终端关闭就直接正常退出（exit 0），表现成「刚启动就结束」。
+ * @param size 终端行列
+ * @returns 包装脚本
  */
-const PTY_WRAPPER = `stty cols ${String(DEFAULT_PTY_COLS)} rows ${String(DEFAULT_PTY_ROWS)} 2>/dev/null; exec "$0" -lc "$1" <&${String(PTY_STDIN_FD)}`
+function ptyWrapper(size: PtySize): string {
+  return `stty cols ${String(size.cols)} rows ${String(size.rows)} 2>/dev/null; exec "$0" -lc "$1" <&${String(PTY_STDIN_FD)}`
+}
+
+/**
+ * 把客户端传来的行列钳制到安全范围。
+ *
+ * 缺项与非有限值一律退回默认尺寸：PTY 尺寸只影响换行与进度条宽度，不值得为一次
+ * 异常参数让启动失败。
+ * @param input 客户端给出的尺寸，可能缺项
+ * @returns 可用的尺寸
+ */
+function normalizePtySize(input: { cols?: number; rows?: number }): PtySize {
+  /** 缺失或非数字时使用默认值，其余夹到上下限之间。 */
+  const clamp = (value: number | undefined, min: number, max: number, fallback: number): number => {
+    if (value === undefined || !Number.isFinite(value)) return fallback
+
+    return Math.min(max, Math.max(min, Math.round(value)))
+  }
+
+  return {
+    cols: clamp(input.cols, MIN_PTY_COLS, MAX_PTY_COLS, DEFAULT_PTY_COLS),
+    rows: clamp(input.rows, MIN_PTY_ROWS, MAX_PTY_ROWS, DEFAULT_PTY_ROWS),
+  }
+}
 
 /** 一次子进程启动的可执行文件与参数。 */
 interface LaunchSpec {
@@ -152,15 +202,16 @@ interface LaunchSpec {
  * 终端面板一致；其它平台保持原来的管道执行。
  * @param shell 登录 shell 路径
  * @param command 用户命令串
+ * @param size PTY 行列
  * @returns 启动参数
  */
-function launchSpec(shell: string, command: string): LaunchSpec {
+function launchSpec(shell: string, command: string, size: PtySize): LaunchSpec {
   // 只有 macOS 的 script 支持「把后续参数透传给 -c」，可在不拼接字符串的前提下
   // 分配 PTY；其它平台退回管道执行，避免为了 PTY 拼接用户命令
   if (process.platform === 'darwin') {
     return {
       file: '/usr/bin/script',
-      args: ['-q', '/dev/null', '/bin/sh', '-c', PTY_WRAPPER, shell, command],
+      args: ['-q', '/dev/null', '/bin/sh', '-c', ptyWrapper(size), shell, command],
       pty: true,
     }
   }
@@ -352,9 +403,15 @@ export function listProcesses(root?: string): RunProcess[] {
  * @param config 配置
  * @param settingsShell 用户设置的 shell 路径
  * @param root 发起运行的工作区根路径，写入实例以便按项目过滤
+ * @param size 运行面板终端的行列；缺省时用固定的默认值
  * @returns 新建的实例
  */
-export function startRun(config: RunConfig, settingsShell: string, root: string): RunProcess {
+export function startRun(
+  config: RunConfig,
+  settingsShell: string,
+  root: string,
+  size?: { cols?: number; rows?: number },
+): RunProcess {
   pruneFinished()
 
   sequence += 1
@@ -378,7 +435,7 @@ export function startRun(config: RunConfig, settingsShell: string, root: string)
   buffers.set(id, { chunks: [], retainedBytes: 0, chars: 0, text: '' })
 
   const shell = shellPath(settingsShell)
-  const spec = launchSpec(shell, config.command)
+  const spec = launchSpec(shell, config.command, normalizePtySize(size ?? {}))
 
   let child: ReturnType<typeof spawn>
 
@@ -387,7 +444,7 @@ export function startRun(config: RunConfig, settingsShell: string, root: string)
       cwd: record.cwd,
       env: launchEnv(),
       // script 自己的 stdin 必须是 ignore：它只接受 /dev/null，换成管道或 FIFO 会因
-      // tcgetattr 不受支持而直接退出。PTY 模式下再多给一个管道给子进程当 stdin（见 PTY_WRAPPER）
+      // tcgetattr 不受支持而直接退出。PTY 模式下再多给一个管道给子进程当 stdin（见 ptyWrapper）
       stdio: spec.pty ? ['ignore', 'pipe', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe'],
       // 独立进程组：停止时才能连同 shell fork 出的服务进程一起终止
       detached: process.platform !== 'win32',

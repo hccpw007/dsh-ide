@@ -7,7 +7,7 @@
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-import { bodyString, queryNumber, queryOf, readJsonBody } from '../../common/http-body'
+import { bodyNumber, bodyString, queryNumber, queryOf, readJsonBody } from '../../common/http-body'
 import { sendError, sendOk } from '../../common/http-route'
 import {
   disposeRun,
@@ -40,8 +40,9 @@ export function handleRunList(request: IncomingMessage, response: ServerResponse
 /**
  * POST /run/start
  *
- * 请求体：configId。同一配置允许并行多实例（设计 F10 行为 ⑥），因此不在这里去重；
- * 「已在运行」的提示由客户端的按钮状态负责。
+ * 请求体：configId、root、cols、rows。同一配置允许并行多实例（设计 F10 行为 ⑥），
+ * 因此不在这里去重；「已在运行」的提示由客户端的按钮状态负责。cols/rows 是运行面板
+ * 终端的实际尺寸，PTY 必须与之一致，否则按行数清屏的工具会留下大片空白。
  * @param request 入站请求
  * @param response 响应对象
  */
@@ -61,7 +62,10 @@ export async function handleRunStart(request: IncomingMessage, response: ServerR
 
     const settings = await readSettings()
 
-    sendOk(response, startRun(config, settings.terminalShell, root))
+    sendOk(response, startRun(config, settings.terminalShell, root, {
+      cols: bodyNumber(body, 'cols'),
+      rows: bodyNumber(body, 'rows'),
+    }))
   } catch (error) { // 启动失败必须回可读信息，界面据此提示而不是空转
     console.error('[dsh-ide] 启动运行配置失败:', error)
     sendError(response, 'RUN_START_FAILED', String(error), 500)

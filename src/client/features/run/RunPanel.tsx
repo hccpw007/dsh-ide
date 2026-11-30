@@ -446,7 +446,10 @@ export function RunPanel({ t, services }: FeatureViewProps): React.ReactElement 
    */
   const start = useCallback(
     async (config: RunConfig): Promise<void> => {
-      const result = await startRun(root, config.id)
+      // PTY 必须与面板终端同尺寸：vite 这类工具按行数输出清屏换行，行数不一致会在
+      // 面板中间留下大段空白
+      const size = kernelRef.current?.fit()
+      const result = await startRun(root, config.id, size)
 
       if (!result.ok) {
         setError(result.error.message)

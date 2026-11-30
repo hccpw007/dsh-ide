@@ -60,9 +60,14 @@ export function readRunConfigs(root: string): Promise<ApiResult<{ configs: RunCo
  * 启动一个配置。
  * @param root 配置所属的工作空间根路径
  * @param configId 配置 id
+ * @param size 运行面板终端的行列；PTY 按它设置尺寸，保证按行清屏的工具显示正常
  */
-export function startRun(root: string, configId: string): Promise<ApiResult<RunProcess>> {
-  return apiPost<RunProcess>('/run/start', { root, configId })
+export function startRun(
+  root: string,
+  configId: string,
+  size?: { cols: number; rows: number },
+): Promise<ApiResult<RunProcess>> {
+  return apiPost<RunProcess>('/run/start', { root, configId, cols: size?.cols, rows: size?.rows })
 }
 
 /**

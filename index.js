@@ -2699,6 +2699,10 @@ var MAX_BUFFER_BYTES = 512 * 1024;
 var KILL_GRACE_MS = 3e3;
 var DEFAULT_PTY_COLS = 200;
 var DEFAULT_PTY_ROWS = 50;
+var MIN_PTY_COLS = 20;
+var MAX_PTY_COLS = 500;
+var MIN_PTY_ROWS = 8;
+var MAX_PTY_ROWS = 200;
 var MAX_FINISHED_INSTANCES = 20;
 var processes = /* @__PURE__ */ new Map();
 var buffers = /* @__PURE__ */ new Map();
@@ -2711,12 +2715,24 @@ function shellPath(configured) {
   return process.platform === "win32" ? "cmd.exe" : "/bin/sh";
 }
 var PTY_STDIN_FD = 3;
-var PTY_WRAPPER = `stty cols ${String(DEFAULT_PTY_COLS)} rows ${String(DEFAULT_PTY_ROWS)} 2>/dev/null; exec "$0" -lc "$1" <&${String(PTY_STDIN_FD)}`;
-function launchSpec(shell, command) {
+function ptyWrapper(size) {
+  return `stty cols ${String(size.cols)} rows ${String(size.rows)} 2>/dev/null; exec "$0" -lc "$1" <&${String(PTY_STDIN_FD)}`;
+}
+function normalizePtySize(input) {
+  const clamp = (value, min, max, fallback) => {
+    if (value === void 0 || !Number.isFinite(value)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(value)));
+  };
+  return {
+    cols: clamp(input.cols, MIN_PTY_COLS, MAX_PTY_COLS, DEFAULT_PTY_COLS),
+    rows: clamp(input.rows, MIN_PTY_ROWS, MAX_PTY_ROWS, DEFAULT_PTY_ROWS)
+  };
+}
+function launchSpec(shell, command, size) {
   if (process.platform === "darwin") {
     return {
       file: "/usr/bin/script",
-      args: ["-q", "/dev/null", "/bin/sh", "-c", PTY_WRAPPER, shell, command],
+      args: ["-q", "/dev/null", "/bin/sh", "-c", ptyWrapper(size), shell, command],
       pty: true
     };
   }
@@ -2796,7 +2812,7 @@ function listProcesses(root) {
   const scoped = root === void 0 ? all : all.filter((record) => record.root === root);
   return scoped.sort((left, right) => right.startedAt - left.startedAt);
 }
-function startRun(config, settingsShell, root) {
+function startRun(config, settingsShell, root, size) {
   pruneFinished();
   sequence += 1;
   const id = `run-${Date.now()}-${sequence}`;
@@ -2816,14 +2832,14 @@ function startRun(config, settingsShell, root) {
   processes.set(id, record);
   buffers.set(id, { chunks: [], retainedBytes: 0, chars: 0, text: "" });
   const shell = shellPath(settingsShell);
-  const spec = launchSpec(shell, config.command);
+  const spec = launchSpec(shell, config.command, normalizePtySize(size ?? {}));
   let child;
   try {
     child = spawn3(spec.file, spec.args, {
       cwd: record.cwd,
       env: launchEnv(),
       // script 自己的 stdin 必须是 ignore：它只接受 /dev/null，换成管道或 FIFO 会因
-      // tcgetattr 不受支持而直接退出。PTY 模式下再多给一个管道给子进程当 stdin（见 PTY_WRAPPER）
+      // tcgetattr 不受支持而直接退出。PTY 模式下再多给一个管道给子进程当 stdin（见 ptyWrapper）
       stdio: spec.pty ? ["ignore", "pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"],
       // 独立进程组：停止时才能连同 shell fork 出的服务进程一起终止
       detached: process.platform !== "win32"
@@ -3138,7 +3154,10 @@ async function handleRunStart(request, response) {
       return;
     }
     const settings = await readSettings();
-    sendOk(response, startRun(config, settings.terminalShell, root));
+    sendOk(response, startRun(config, settings.terminalShell, root, {
+      cols: bodyNumber(body, "cols"),
+      rows: bodyNumber(body, "rows")
+    }));
   } catch (error) {
     console.error("[dsh-ide] \u542F\u52A8\u8FD0\u884C\u914D\u7F6E\u5931\u8D25:", error);
     sendError(response, "RUN_START_FAILED", String(error), 500);

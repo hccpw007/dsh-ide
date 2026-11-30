@@ -349,6 +349,27 @@ export function Workbench({
     services.setActiveFile(path)
   }, [services])
 
+  /**
+   * 记录焦点落在哪个工作台区域。
+   *
+   * 顶部 Show Diff 按「最后聚焦的区域」选择动作对象：文件区用项目树选中项，编辑区用
+   * 活动文件，Git 面板用面板里选中的变更文件。只在指针或键盘焦点真正落入带
+   * `data-ide-area` 标记的容器时更新——点工具栏、状态栏等位置保持原值，否则按下
+   * 按钮的瞬间就会把目标换成另一处，按钮在 click 前的重渲染里变成另一个状态。
+   * @param target 事件目标
+   */
+  const selectFocusArea = useCallback(
+    (target: EventTarget | null): void => {
+      if (!(target instanceof Element)) return
+
+      const area = target.closest('[data-ide-area]')?.getAttribute('data-ide-area')
+
+      // 其它面板（终端、搜索等）不参与判定：没有标记就保持上一次的区域
+      if (area === 'tree' || area === 'editor' || area === 'git') services.setFocusArea(area)
+    },
+    [services],
+  )
+
   /** 打开设置页；同样必须稳定，否则命令面板每次渲染都要重挂全局键盘监听。 */
   const openSettings = useCallback((): void => {
     editorActions.current.openPage('settings')
@@ -396,6 +417,9 @@ export function Workbench({
       data-immersive={surface === 'main' ? '1' : undefined}
       data-ide-theme={ideTheme === 'system' ? undefined : ideTheme}
       data-ide-scheme={scheme}
+      // 焦点区域跟踪：指针按下与键盘焦点都上报，供顶部 Show Diff 定位动作对象
+      onPointerDownCapture={(event) => selectFocusArea(event.target)}
+      onFocusCapture={(event) => selectFocusArea(event.target)}
       // 插件内任何位置都不显示浏览器自带右键菜单；内层区域已接管时不再叠兜底菜单
       onContextMenu={(event) => {
         const handled = event.defaultPrevented
@@ -467,6 +491,8 @@ export function Workbench({
                   <div
                     className="flex min-h-0 shrink-0 flex-col border-r border-line1 bg-surface1"
                     style={compact ? { width: '100%', maxHeight: '45%' } : { width: layout.toolWindowWidth }}
+                    // 焦点区域标记：工具窗口声明了 focusArea 时，顶部 Show Diff 以它的选中项为对象
+                    data-ide-area={activeToolWindow.focusArea}
                   >
                     <div className="min-h-0 flex-1 overflow-auto">
                       {/* 工具窗口单独隔离：项目树渲染异常不应带走编辑区与状态栏 */}

@@ -146,6 +146,15 @@ export function LocalChanges({ t, services, root }: LocalChangesProps): React.Re
     setSelected({ path: next.path, staged: next.staged })
   }, [])
 
+  // 选中项同步给总线：焦点在 Git 面板时，顶部 Show Diff 以它为动作对象
+  useEffect(() => {
+    services.setGitPanelSelection(selected === null ? null : { path: selected.path, staged: selected.staged })
+  }, [selected, services])
+
+  // 面板卸载（切页签、收起底部面板、换工作区）时清空选中项，
+  // 顶部按钮不该继续指向一个已经不在界面上的文件
+  useEffect(() => () => services.setGitPanelSelection(null), [services])
+
   // 列表刷新后跟随选中文件：暂存/取消暂存会让它换组，只有确实消失时才关闭差异
   useEffect(() => {
     if (selected === null) return

@@ -56,6 +56,8 @@ export function BottomPanel({
     <div
       className="flex min-h-0 flex-col border-t border-line1 bg-base"
       style={{ height }}
+      // 焦点区域标记：Git 面板声明了 focusArea 时，顶部 Show Diff 以面板选中的变更文件为对象
+      data-ide-area={feature?.focusArea}
       // 底部面板容器的兜底右键：面板内部各区域会先接管，未接管处落到这套 IDEA 结构
       onContextMenu={(event) => {
         if (event.defaultPrevented) return

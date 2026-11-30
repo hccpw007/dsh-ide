@@ -18,6 +18,8 @@ const projectTreeFeature: IdeFeature = {
   icon: projectTreeIcon,
   locales,
   view: ProjectTree,
+  // 焦点落在这里时，顶部 Show Diff 以项目树的选中项为动作对象
+  focusArea: 'tree',
   defaultActive: true,
 }
 

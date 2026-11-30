@@ -167,6 +167,10 @@ const SHELL_DICTIONARIES: Record<string, Record<string, string>> = {
     'shell.diffRequiresFile': '目录没有可显示的差异',
     // 主工具栏：显示差异不可用——选中的文件没有变更
     'shell.diffNoChanges': '选中的文件没有变更',
+    // 主工具栏：显示差异不可用——编辑器里没有打开文件
+    'shell.diffRequiresOpenFile': '请先在编辑器中打开一个文件',
+    // 主工具栏：显示差异不可用——Git 面板没有选中项
+    'shell.diffRequiresGitSelection': '请先在 Git 面板中选中一个文件',
     // 主工具栏：回滚选中的改动
     'shell.rollback': '回滚',
     // 主工具栏：提交历史
@@ -345,6 +349,10 @@ const SHELL_DICTIONARIES: Record<string, Record<string, string>> = {
     'shell.diffRequiresFile': 'Folders have no diff to show',
     // 主工具栏：显示差异不可用——选中的文件没有变更
     'shell.diffNoChanges': 'The selected file has no changes',
+    // 主工具栏：显示差异不可用——编辑器里没有打开文件
+    'shell.diffRequiresOpenFile': 'Open a file in the editor first',
+    // 主工具栏：显示差异不可用——Git 面板没有选中项
+    'shell.diffRequiresGitSelection': 'Select a file in the Git panel',
     'shell.rollback': 'Rollback',
     'shell.showHistory': 'Show History',
     // 主工具栏：查看历史时没有打开任何文件

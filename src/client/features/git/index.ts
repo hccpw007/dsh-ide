@@ -19,6 +19,8 @@ const gitFeature: IdeFeature = {
   icon: gitIcon,
   locales,
   view: GitPanel,
+  // 焦点落在这里时，顶部 Show Diff 以面板里选中的变更文件为动作对象
+  focusArea: 'git',
   // Git 自己渲染页签头部，外壳不再额外画标题栏
   hideHeader: true,
   // 非 Git 仓库时面板没有任何内容可展示，入口由外壳一并隐藏

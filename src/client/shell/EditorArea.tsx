@@ -376,7 +376,8 @@ export function EditorArea({
   )
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-base">
+    // 焦点区域标记：标签栏与代码区都算编辑区，顶部 Show Diff 据此把活动文件当作对象
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-base" data-ide-area="editor">
       {/* 标签条：横向滚动，不换行；与 IDEA 一致，标签栏最暗，活动标签用强调色描边抬起 */}
       {/* pb-[3px] 留出 3px 底边：标签背景不与正文区连成一片 */}
       <div

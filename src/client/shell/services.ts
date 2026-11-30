@@ -14,7 +14,9 @@ import type { ComposerMentionResult } from './composer-mention'
 import type {
   DiffSource,
   GitBranchInfo,
+  GitPanelSelection,
   IdeContextMenuRequest,
+  IdeFocusArea,
   IdeServices,
   IdeSettingsView,
   IdeToast,
@@ -136,6 +138,14 @@ export class WorkbenchServices implements IdeServices {
   /** 项目树选中项；由项目树写入，工具栏等外壳部件据此判断能否对选中项执行操作。 */
   private selectionValue: TreeSelection | null = null
   private readonly selectionListeners = new Listeners<[]>()
+
+  /** 最后获得焦点的区域；由外壳统一写入，顶部工具栏据此决定 Show Diff 的对象。 */
+  private focusAreaValue: IdeFocusArea | null = null
+  private readonly focusAreaListeners = new Listeners<[]>()
+
+  /** Git 面板选中的变更文件；由 Git 面板写入，顶部 Show Diff 据此定位对象。 */
+  private gitPanelSelectionValue: GitPanelSelection | null = null
+  private readonly gitPanelSelectionListeners = new Listeners<[]>()
 
   private readonly revealLineListeners = new Listeners<[string, number]>()
   /**
@@ -351,6 +361,54 @@ export class WorkbenchServices implements IdeServices {
 
   subscribeSelection(listener: () => void): () => void {
     return this.selectionListeners.add(listener)
+  }
+
+  focusArea(): IdeFocusArea | null {
+    return this.focusAreaValue
+  }
+
+  /**
+   * 更新焦点区域；变化时通知订阅者。
+   * @param area 新区域
+   */
+  setFocusArea(area: IdeFocusArea): void {
+    if (this.focusAreaValue === area) return
+
+    this.focusAreaValue = area
+    this.focusAreaListeners.emit()
+  }
+
+  subscribeFocusArea(listener: () => void): () => void {
+    return this.focusAreaListeners.add(listener)
+  }
+
+  gitPanelSelection(): GitPanelSelection | null {
+    return this.gitPanelSelectionValue
+  }
+
+  /**
+   * 更新 Git 面板选中项；变化时通知订阅者。
+   * @param selection 选中项；null 表示面板里没有选中文件
+   */
+  setGitPanelSelection(selection: GitPanelSelection | null): void {
+    // 同一项的路径与暂存归属都没变时不广播，避免工具栏跟着无意义的重复选中重渲染
+    if (this.gitPanelSelectionValue !== null && selection !== null) {
+      if (
+        this.gitPanelSelectionValue.path === selection.path &&
+        this.gitPanelSelectionValue.staged === selection.staged
+      ) {
+        return
+      }
+    } else if (this.gitPanelSelectionValue === null && selection === null) {
+      return
+    }
+
+    this.gitPanelSelectionValue = selection
+    this.gitPanelSelectionListeners.emit()
+  }
+
+  subscribeGitPanelSelection(listener: () => void): () => void {
+    return this.gitPanelSelectionListeners.add(listener)
   }
 
   revealLine(path: string, line: number): void {

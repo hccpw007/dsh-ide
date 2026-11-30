@@ -76,6 +76,22 @@ export interface TreeSelection {
   directory: boolean
 }
 
+/**
+ * 工作台里会决定顶部 Show Diff 动作对象的区域。
+ *
+ * 顶部工具栏没有自己的选中项，动作对象取「最后聚焦的区域」：文件区用项目树选中项，
+ * 编辑区用活动文件，Git 面板用面板里选中的变更文件。
+ */
+export type IdeFocusArea = 'tree' | 'editor' | 'git'
+
+/** Git 面板 Local Changes 里选中的变更文件。 */
+export interface GitPanelSelection {
+  /** 相对工作区根的路径。 */
+  path: string
+  /** 选中项是否来自已暂存分组：决定差异看索引区还是工作区。 */
+  staged: boolean
+}
+
 /** 工作台对 feature 暴露的能力。feature 只能通过这些入口与外界交互。 */
 export interface IdeServices {
   /** 当前会话的工作区根（绝对路径）；未绑定时为空串。 */
@@ -102,6 +118,22 @@ export interface IdeServices {
   setSelection(selection: TreeSelection | null): void
   /** 订阅选中项变化。 */
   subscribeSelection(listener: () => void): () => void
+  /**
+   * 最后获得焦点的区域；null 表示还没进过任何区域，按文件区处理。
+   *
+   * 顶部工具栏按它决定 Show Diff 的动作对象，三种焦点各取各的选中项。
+   */
+  focusArea(): IdeFocusArea | null
+  /** 更新焦点区域；由外壳在焦点落入带 `data-ide-area` 标记的容器时调用。 */
+  setFocusArea(area: IdeFocusArea): void
+  /** 订阅焦点区域变化。 */
+  subscribeFocusArea(listener: () => void): () => void
+  /** Git 面板中选中的变更文件；null 表示面板里没有选中项。 */
+  gitPanelSelection(): GitPanelSelection | null
+  /** 更新 Git 面板选中项；由 Git 面板写入，顶部 Show Diff 据此定位对象。 */
+  setGitPanelSelection(selection: GitPanelSelection | null): void
+  /** 订阅 Git 面板选中项变化。 */
+  subscribeGitPanelSelection(listener: () => void): () => void
   /** 打开文件并跳到指定行（1 起）；由编辑器标签自行消费这次跳转请求。 */
   revealLine(path: string, line: number): void
   /** 订阅跳转请求；编辑器只认路径与自己一致的请求。 */
@@ -315,6 +347,13 @@ export interface IdeFeature {
   icon?: () => ReactNode
   /** toolWindow / bottomPanel 的主体。 */
   view?: ComponentType<FeatureViewProps>
+  /**
+   * 该视图所属的焦点区域。
+   *
+   * 外壳据此给面板容器打标记，从而知道焦点落在哪个区域，不需要认识具体 feature id；
+   * 未声明时该面板不参与焦点判定。
+   */
+  focusArea?: IdeFocusArea
   /** editorTab 的贡献。 */
   editor?: EditorContribution
   /** statusBar 的条目。 */

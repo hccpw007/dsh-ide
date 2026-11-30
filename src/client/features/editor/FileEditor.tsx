@@ -225,6 +225,18 @@ export function FileEditor({
       const previous = documents.get(path)
 
       /*
+       * 读盘期间用户又改了正文：自动保存成功后本实例自己也会收到失效广播，
+       * 而磁盘上是刚写进去的那份文本，拿它覆盖没有意义；另一承载面正在输入时更是直接丢字。
+       * 以池里的正文为准，下一次保存交给乐观锁处理。
+       */
+      if (reason === 'reload' && previous !== undefined && previous.dirty) {
+        // 跳过下面的覆盖流程时状态必须回到就绪，否则界面会停在加载态
+        setStatus('ready')
+
+        return
+      }
+
+      /*
        * 其它承载面可能已经打开过同一文件并留下未保存改动：此时以池里的正文为准，
        * 只把磁盘版本补进来。拿磁盘内容盖过去等于把另一面正在编辑的东西冲掉。
        */
@@ -232,9 +244,12 @@ export function FileEditor({
         documents.set(path, { ...previous, version: result.value.version, conflict: null })
         setMarkdownText(previous.text)
         setConflictMarkers(previous.text.includes('<<<<<<<'))
-      } else {
-        // 重新读盘：内容要真正写进编辑器，否则标题变了、正文还停在旧文本上
-        if (reason === 'reload') kernelRef.current?.setValue(diskText)
+      } else { // 以磁盘内容为准
+        /*
+         * 只把差异段写进编辑器，不能整篇替换：整篇替换会把光标与滚动位置打回文档开头。
+         * 自动保存后本实例自己也会收到一次失效广播，整篇替换会让用户每停顿一下就丢失输入位置。
+         */
+        if (reason === 'reload') kernelRef.current?.applyText(diskText)
 
         documents.set(path, {
           text: diskText,

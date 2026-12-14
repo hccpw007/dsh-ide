@@ -464,8 +464,16 @@ html[data-ds-theme-source='dark'] .dsh-ide-root:not([data-ide-theme='light']) {
  * 新对话首页的输入卡片在内容区垂直居中，弹窗按输入框上沿量高度只能得到半屏；
  * 打开弹窗时改为贴底，输入框位置与对话中一致，弹窗因此能占满上方整块区域。
  * 标记由弹窗组件在打开期间挂上、关闭时摘除，关闭后 hero 的居中布局随之恢复。
+ *
+ * 选择器必须带满四个属性：宿主的 hero 居中是
+ * `.root[data-phase='hero'] … .scrollBody`（3 个类/属性），与这里三个属性的写法
+ * 特异性相同，胜负只取决于两张样式表谁先入 head。插件以 immediately 方式初始化，
+ * 样式表可能早于宿主 UI 写入，同特异性下会被宿主的居中规则盖掉，输入卡片便停在
+ * 半屏、弹窗只能占上半截。多带 body 自身的 `[data-conversation-content]` 把特异性
+ * 提到 4，与插入顺序无关。
  */
-[data-content-phase='hero'][data-dsh-ide-popup-open] [data-conversation-scroll] {
+[data-conversation-content][data-content-phase='hero'][data-dsh-ide-popup-open]
+  [data-conversation-scroll] {
   justify-content: flex-end;
 }
 

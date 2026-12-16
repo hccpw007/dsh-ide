@@ -2,8 +2,8 @@
  * Update Project 对话框。
  *
  * 与 IDEA 的弹窗一一对应：两个单选项决定远端改动如何进入当前分支，底部左侧是帮助
- * 按钮与「Don't show again」，右侧依次是重置到远端分支、取消与确定。这里只收集
- * 选择，实际执行交给 update-project.ts，避免同一个流程出现第二份实现。
+ * 按钮，右侧依次是重置到远端分支、取消与确定。这里只收集选择，实际执行交给
+ * update-project.ts，避免同一个流程出现第二份实现。
  */
 import React, { useCallback, useEffect, useState } from 'react'
 
@@ -39,9 +39,8 @@ export interface UpdateProjectDialogProps {
   /**
    * 点 OK。
    * @param mode 选中的更新方式
-   * @param remember 是否勾选了 Don't show again
    */
-  onApply(mode: UpdateProjectMode, remember: boolean): void
+  onApply(mode: UpdateProjectMode): void
   /** 点 Reset to the Remote Branch。 */
   onResetToRemote(): void
   /** 几何信息存取入口；拖拽结束后写回设置。 */
@@ -63,7 +62,6 @@ export function UpdateProjectDialog({
   dialogSizes,
 }: UpdateProjectDialogProps): React.ReactElement {
   const [selected, setSelected] = useState<UpdateProjectMode>(mode)
-  const [remember, setRemember] = useState(false)
   const { style, rootRef, dragProps, handle } = useDialogFrame(dialogSizes, {
     key: 'git-update-project',
     initial: INITIAL_SIZE,
@@ -92,14 +90,14 @@ export function UpdateProjectDialog({
       if (event.key === 'Enter') {
         // 拦住默认行为，避免同一个回车又触发一次焦点按钮
         event.preventDefault()
-        onApply(selected, remember)
+        onApply(selected)
       }
     }
 
     window.addEventListener('keydown', handleKeyDown, true)
 
     return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [onApply, onCancel, remember, selected])
+  }, [onApply, onCancel, selected])
 
   return (
     <div
@@ -144,7 +142,7 @@ export function UpdateProjectDialog({
           />
         </div>
 
-        {/* 底部操作行：左侧帮助与「不再询问」，右侧三个动作按钮 */}
+        {/* 底部操作行：左侧帮助按钮，右侧三个动作按钮 */}
         <div className="flex items-center gap-2.5 px-4 pb-4 pt-2">
           {/* 帮助按钮：打开 IDEA 官方文档中更新工程一节 */}
           <a
@@ -157,14 +155,6 @@ export function UpdateProjectDialog({
           >
             ?
           </a>
-
-          {/* 勾选后下次点更新图标直接按当前选择执行，不再弹窗 */}
-          <Checkbox
-            checked={remember}
-            onChange={setRemember}
-            label={t('git.updateProjectDontShowAgain')}
-            className="whitespace-nowrap text-[13px] text-[color:var(--ide-dialog-fg)]"
-          />
 
           <span className="flex-1" />
 
@@ -190,7 +180,7 @@ export function UpdateProjectDialog({
           <button
             type="button"
             autoFocus
-            onClick={() => onApply(selected, remember)}
+            onClick={() => onApply(selected)}
             className="h-7 shrink-0 whitespace-nowrap rounded-[4px] border border-[color:var(--ide-dialog-accent-border)] bg-[var(--ide-dialog-accent)] px-6 text-[13px] font-medium text-white hover:bg-[var(--ide-dialog-accent-hover)]"
           >
             {t('git.ok')}

@@ -603,6 +603,14 @@ export function BranchPopup({
       if (context === null) return
 
       const items = branchMenuItems(gitT, context, (id) => {
+        // 当前分支的 Update 与顶部 Update Project 同一流程：关掉弹窗，交由外壳打开方式选择框
+        if (id === 'update' && context.current) {
+          onClose()
+          onRequestUpdate()
+
+          return
+        }
+
         void runBranchAction(id, context, actionDeps).then(() => {
           // 检出类动作会改变当前分支：关掉弹窗并刷新工具栏上的分支名
           if (id === 'checkout' || id === 'checkoutRebase' || id === 'checkoutUpdate') handleBranchSwitched()
@@ -624,7 +632,7 @@ export function BranchPopup({
 
       setMenu({ x, y: event.clientY, items })
     },
-    [actionDeps, gitT, handleBranchSwitched, refs],
+    [actionDeps, gitT, handleBranchSwitched, onClose, onRequestUpdate, refs],
   )
 
   // 弹窗按实测尺寸收进视口，避免贴边时被裁掉；调用方给了上限时一并压缩高度

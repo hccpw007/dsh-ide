@@ -37,8 +37,6 @@ export interface IdeSettings {
   theme: IdeTheme
   /** 更新工程时远端改动进入当前分支的方式。 */
   updateProjectMode: UpdateProjectMode
-  /** 更新工程时是否跳过方式选择对话框，直接按上次的选择执行。 */
-  updateProjectSkipDialog: boolean
   /** 各弹窗拖拽后的尺寸与位置；键为弹窗标识。 */
   dialogSizes: Record<string, DialogFrame>
 }
@@ -64,7 +62,6 @@ const DEFAULT_SETTINGS: IdeSettings = {
   theme: 'system',
   // 默认与 IDEA 一致：合并进当前分支，并且每次都询问
   updateProjectMode: 'merge',
-  updateProjectSkipDialog: false,
   dialogSizes: {},
 }
 
@@ -172,7 +169,6 @@ function normalizeSettings(value: unknown): IdeSettings {
     terminalShell: text('terminalShell', DEFAULT_SETTINGS.terminalShell),
     theme: themeOf(source.theme),
     updateProjectMode: source.updateProjectMode === 'rebase' ? 'rebase' : 'merge',
-    updateProjectSkipDialog: source.updateProjectSkipDialog === true,
     dialogSizes: dialogSizesOf(source.dialogSizes),
   }
 }

@@ -66,20 +66,12 @@ export function MainToolbar({ services, t, onClose }: MainToolbarProps): React.R
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null)
 
   /**
-   * 点更新图标：勾过 Don't show again 就直接更新，否则先弹出方式选择对话框。
+   * 点更新图标：每次先弹出方式选择对话框，默认选中上次保存的方式。
    */
   const openUpdateProject = useCallback((): void => {
-    const settings = services.settings()
-
-    if (settings.updateProjectSkipDialog) {
-      void updateProject(root, settings.updateProjectMode, services, t)
-
-      return
-    }
-
-    setUpdateMode(settings.updateProjectMode)
+    setUpdateMode(services.settings().updateProjectMode)
     setUpdateOpen(true)
-  }, [root, services, t])
+  }, [services])
 
   /**
    * 对话框里切换更新方式：立刻写入宿主设置，下次打开（含新会话）就沿用这个选择。
@@ -94,17 +86,12 @@ export function MainToolbar({ services, t, onClose }: MainToolbarProps): React.R
   )
 
   /**
-   * 更新对话框点 OK：按所选方式更新工作区；勾了 Don't show again 才补记跳过弹窗。
+   * 更新对话框点 OK：按所选方式更新工作区。
    * @param mode 更新方式
-   * @param remember 是否勾选 Don't show again
    */
   const applyUpdate = useCallback(
-    (mode: UpdateProjectMode, remember: boolean): void => {
+    (mode: UpdateProjectMode): void => {
       setUpdateOpen(false)
-
-      // 更新方式在单选框切换时就已保存，这里只补记「下次跳过对话框」
-      if (remember) services.updateSettings({ updateProjectSkipDialog: true })
-
       void updateProject(root, mode, services, t)
     },
     [root, services, t],

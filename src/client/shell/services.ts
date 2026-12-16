@@ -50,7 +50,6 @@ export const DEFAULT_SETTINGS: IdeSettingsView = {
   terminalShell: '',
   theme: 'system',
   updateProjectMode: 'merge',
-  updateProjectSkipDialog: false,
   dialogSizes: {},
 }
 

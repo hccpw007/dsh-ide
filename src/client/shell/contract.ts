@@ -299,8 +299,6 @@ export interface IdeSettingsView {
   theme: 'system' | 'light' | 'dark'
   /** 更新工程时远端改动进入当前分支的方式。 */
   updateProjectMode: UpdateProjectMode
-  /** 更新工程时是否跳过方式选择对话框，直接按上次的选择执行。 */
-  updateProjectSkipDialog: boolean
   /** 各弹窗拖拽后的尺寸与位置；键为弹窗标识。 */
   dialogSizes: Record<string, DialogFrame>
 }

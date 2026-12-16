@@ -108,9 +108,8 @@ export interface LogActions {
 /**
  * 更新工程的询问框状态与动作。
  *
- * 前提与顶部工具栏的更新图标完全一致：没勾过 Don't show again 就先问合并还是变基，
- * 勾过之后直接沿用上次的方式。Log 页签的两个更新入口都走这里，避免图标与右键菜单
- * 各自演化出不同行为。
+ * 前提与顶部工具栏的更新图标完全一致：每次更新都先问合并还是变基，默认选中上次
+ * 保存的方式。Log 页签的两个更新入口都走这里，避免图标与右键菜单各自演化出不同行为。
  */
 export interface UpdateProjectAction {
   /** 方式选择框是否打开。 */
@@ -119,7 +118,7 @@ export interface UpdateProjectAction {
   mode: UpdateProjectMode
   /** 重置到远端分支的二次确认；非空时弹确认框。 */
   confirm: ConfirmRequest | null
-  /** 请求更新当前分支：按设置的跳过标记决定弹窗还是直接执行。 */
+  /** 请求更新当前分支：每次先弹出方式选择框。 */
   request(): void
   /**
    * 对话框里切换更新方式，立刻持久化。
@@ -129,9 +128,8 @@ export interface UpdateProjectAction {
   /**
    * 对话框点 OK。
    * @param mode 选中的更新方式
-   * @param remember 是否勾选了 Don't show again
    */
-  apply(mode: UpdateProjectMode, remember: boolean): void
+  apply(mode: UpdateProjectMode): void
   /** 关闭方式选择框，不做任何 Git 操作。 */
   cancel(): void
   /** 点 Reset to the Remote Branch：会丢弃本地未推送的提交，先二次确认。 */
@@ -219,20 +217,13 @@ export function useLogActions(deps: LogActionDeps): LogActions {
     [root, rootT, services],
   )
 
-  /** 请求更新当前分支：勾过 Don't show again 就直接执行，否则先弹出方式选择框。 */
+  /** 请求更新当前分支：每次先弹出方式选择框，默认选中上次保存的方式。 */
   const requestUpdate = useCallback((): void => {
     const settings = services.settings()
 
-    // 用户勾过「不再询问」：不再打扰，直接沿用上次保存的方式
-    if (settings.updateProjectSkipDialog) {
-      runUpdateProject(settings.updateProjectMode)
-
-      return
-    }
-
     setUpdateMode(settings.updateProjectMode)
     setUpdateOpen(true)
-  }, [runUpdateProject, services])
+  }, [services])
 
   /**
    * 切换更新方式：立刻写入宿主设置，下次打开（含新会话）沿用这个选择。
@@ -249,18 +240,13 @@ export function useLogActions(deps: LogActionDeps): LogActions {
   /**
    * 方式选择框点 OK：按所选方式更新。
    * @param mode 选中的更新方式
-   * @param remember 是否勾选了 Don't show again
    */
   const applyUpdate = useCallback(
-    (mode: UpdateProjectMode, remember: boolean): void => {
+    (mode: UpdateProjectMode): void => {
       setUpdateOpen(false)
-
-      // 方式在单选框切换时就已保存，这里只补记「下次跳过对话框」
-      if (remember) services.updateSettings({ updateProjectSkipDialog: true })
-
       runUpdateProject(mode)
     },
-    [runUpdateProject, services],
+    [runUpdateProject],
   )
 
   /** 关闭方式选择框：不做任何 Git 操作。 */
@@ -422,9 +408,9 @@ export function useLogActions(deps: LogActionDeps): LogActions {
   /**
    * 执行一个分支动作。
    *
-   * 当前分支上的 Update 等价于 IDEA 的 Update Project：按设置的跳过标记决定要不要
-   * 先问合并还是变基。其它引用上的 Update 只是跟着远端更新该引用，没有可选方式，
-   * 仍然直接交给 branch-actions。
+   * 当前分支上的 Update 等价于 IDEA 的 Update Project：每次都先弹出方式选择框问
+   * 合并还是变基。其它引用上的 Update 只是跟着远端更新该引用，没有可选方式，仍然
+   * 直接交给 branch-actions。
    * @param id 菜单动作 id
    * @param context 被操作的引用
    */

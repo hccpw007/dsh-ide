@@ -504,8 +504,6 @@ const ENGLISH: Record<string, string> = {
   updateProjectMerge: 'Merge incoming changes into the current branch',
   // Update Project 对话框：变基选项
   updateProjectRebase: 'Rebase the current branch on top of incoming changes',
-  // Update Project 对话框：不再显示该对话框的复选项
-  updateProjectDontShowAgain: "Don't show again",
   // Update Project 对话框：把当前分支重置到远端分支
   updateProjectResetRemote: 'Reset to the Remote Branch',
   // Update Project 对话框：帮助按钮提示，打开 IDEA 官方文档

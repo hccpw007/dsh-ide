@@ -343,19 +343,11 @@ export function ComposerBranchButton({
     return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [modalOpen])
 
-  /** 打开更新工程：勾过 Don't show again 就直接更新，否则先弹出方式选择。 */
+  /** 打开更新工程：每次先弹出方式选择，默认选中上次保存的方式。 */
   const openUpdateProject = useCallback((): void => {
-    const settings = gitServices.settings()
-
-    if (settings.updateProjectSkipDialog) {
-      void updateProject(cwd, settings.updateProjectMode, gitServices, t)
-
-      return
-    }
-
-    setUpdateMode(settings.updateProjectMode)
+    setUpdateMode(gitServices.settings().updateProjectMode)
     setUpdateOpen(true)
-  }, [cwd, gitServices, t])
+  }, [gitServices])
 
   /** 切换更新方式：立刻写入设置，下次打开沿用。 */
   const persistUpdateMode = useCallback(
@@ -368,12 +360,8 @@ export function ComposerBranchButton({
 
   /** 更新对话框点 OK：按所选方式更新工作区。 */
   const applyUpdate = useCallback(
-    (mode: UpdateProjectMode, remember: boolean): void => {
+    (mode: UpdateProjectMode): void => {
       setUpdateOpen(false)
-
-      // 方式在单选框切换时就已保存，这里只补记「下次跳过对话框」
-      if (remember) gitServices.updateSettings({ updateProjectSkipDialog: true })
-
       void updateProject(cwd, mode, gitServices, t)
     },
     [cwd, gitServices, t],

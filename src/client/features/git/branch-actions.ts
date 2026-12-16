@@ -88,7 +88,7 @@ export async function runBranchAction(
   context: BranchMenuContext,
   deps: BranchActionDeps,
 ): Promise<void> {
-  const { target, kind, current, currentBranch, upstream } = context
+  const { target, kind, currentBranch, upstream } = context
   /** 远程分支的短名：`origin/test` → `test`。 */
   const short = kind === 'remote' ? target.slice(target.indexOf('/') + 1) : target
 
@@ -142,18 +142,8 @@ export async function runBranchAction(
   }
 
   if (id === 'update') {
-    if (current) {
-      // 弹窗挂在聊天页时没有设置页，取不到更新方式就退化为提示，不静默失败
-      const settings = deps.services.settings
-
-      if (settings === undefined) {
-        deps.services.toast('info', deps.t('shell.composerBranchInIde'))
-
-        return
-      }
-
-      await updateProject(deps.root, settings().updateProjectMode, deps.services, deps.t)
-    } else if (upstream === '' || !(await deps.run(() => updateBranch(deps.root, target, upstream)))) {
+    // 当前分支的 Update 由调用方转交 Update Project 弹窗，这里只更新其它引用
+    if (upstream === '' || !(await deps.run(() => updateBranch(deps.root, target, upstream)))) {
       // 没有跟踪分支就无从更新，先拦下并给出可读提示，而不是把 git 的 fatal 原文抛给用户
       if (upstream === '') deps.services.toast('error', deps.t('updateProjectNoUpstream'))
     } else deps.services.toast('info', deps.t('updateProjectSuccess'))

@@ -2991,7 +2991,6 @@ var DEFAULT_SETTINGS = {
   theme: "system",
   // 默认与 IDEA 一致：合并进当前分支，并且每次都询问
   updateProjectMode: "merge",
-  updateProjectSkipDialog: false,
   dialogSizes: {}
 };
 var DIALOG_SIZE_LIMITS = { min: 200, max: 4e3 };
@@ -3041,7 +3040,6 @@ function normalizeSettings(value) {
     terminalShell: text("terminalShell", DEFAULT_SETTINGS.terminalShell),
     theme: themeOf(source.theme),
     updateProjectMode: source.updateProjectMode === "rebase" ? "rebase" : "merge",
-    updateProjectSkipDialog: source.updateProjectSkipDialog === true,
     dialogSizes: dialogSizesOf(source.dialogSizes)
   };
 }

@@ -35,6 +35,8 @@ export interface CommitListProps {
   ascending: boolean
   /** 当前检出提交的短 hash；空串表示游离 HEAD 或还没读到分支。 */
   headHash: string
+  /** 尚未推送到远端的提交 hash 集合；分支图用紫色标出这些提交。 */
+  unpushedHashes: ReadonlySet<string>
   /** 分支树已读到的分支与标签；引用标签靠它判断每条引用是分支还是标签。 */
   knownRefs: GitRefs | null
   /** 滚动到底部时请求加载更旧的提交。 */
@@ -126,6 +128,7 @@ export function CommitList({
   showDates,
   ascending,
   headHash,
+  unpushedHashes,
   knownRefs,
   onLoadMore,
   loaded,
@@ -179,6 +182,17 @@ export function CommitList({
 
     return new Set(index === -1 ? [] : [index])
   }, [commits, headHash])
+
+  /** 未推送提交所在的行：节点与所在泳道连线换成紫色，与已推送历史区分开。 */
+  const unpushedRows = useMemo(() => {
+    const rows = new Set<number>()
+
+    commits.forEach((commit, index) => {
+      if (unpushedHashes.has(commit.hash)) rows.add(index)
+    })
+
+    return rows
+  }, [commits, unpushedHashes])
 
   /** 分支图列的宽度；封顶后无论历史多乱，标题列都有位置。 */
   const graphWidth = Math.min(layout.laneCount, GRAPH_MAX_LANES) * GRAPH_LANE_WIDTH
@@ -246,7 +260,7 @@ export function CommitList({
   return (
     <div ref={containerRef} className="min-h-0 flex-1 overflow-auto" onScroll={handleScroll}>
       <div className="relative">
-        <CommitGraph layout={layout} solidRows={solidRows} headRows={headRows} />
+        <CommitGraph layout={layout} solidRows={solidRows} headRows={headRows} unpushedRows={unpushedRows} />
 
         {commits.map((commit) => (
           <button

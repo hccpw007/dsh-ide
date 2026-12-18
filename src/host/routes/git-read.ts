@@ -262,9 +262,25 @@ export const READ_METHODS: Record<string, (repo: string, body: Record<string, un
     if (path !== '') args.push('--', assertRef(path, 'Path'))
     else args.push('--')
 
-    const result = await execGit(repo, args, { allowFailure: true, timeoutMs: NETWORK_TIMEOUT })
+    const [result, unpushedResult] = await Promise.all([
+      execGit(repo, args, { allowFailure: true, timeoutMs: NETWORK_TIMEOUT }),
+      // 未推送提交：本地分支可达、但不被任何远端跟踪分支包含的提交；
+      // 取全部分支可让「所有分支」视图下其他本地分支的未推送提交也统一标色
+      execGit(repo, ['rev-list', '--branches', '--not', '--remotes'], { allowFailure: true }),
+    ])
+    let unpushed: string[] = []
 
-    return { commits: parseLog(result.stdout) }
+    if (unpushedResult.code === 0) {
+      unpushed = unpushedResult.stdout
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '')
+    } else if (unpushedResult.stderr.trim() !== '') {
+      // 空仓库或读取失败时退化为不标色，但保留原始错误供排查
+      console.error('[dsh-ide] 读取未推送提交失败:', unpushedResult.stderr.trim())
+    }
+
+    return { commits: parseLog(result.stdout), unpushed }
   },
 
   /** 单个提交的详情、逐文件统计与包含它的分支。 */

@@ -38,6 +38,8 @@ export interface LogData {
   allAuthors: string[]
   /** 已加载的提交。 */
   commits: GitCommit[]
+  /** 尚未推送到远端的提交 hash 集合；分支图用紫色标出这些提交。 */
+  unpushedHashes: ReadonlySet<string>
   /** 首屏提交是否在读取。 */
   loading: boolean
   /** 首屏是否已经读过一次；定位提交要等它完成才判断「列表里有没有」。 */
@@ -69,6 +71,8 @@ export function useLogData(root: string, branch: string, pathFilter: string, aut
   const [currentUser, setCurrentUser] = useState('')
   const [allAuthors, setAllAuthors] = useState<string[]>([])
   const [commits, setCommits] = useState<GitCommit[]>([])
+  /** 尚未推送到远端的提交 hash 集合；随首屏与刷新结果更新。 */
+  const [unpushedHashes, setUnpushedHashes] = useState<ReadonlySet<string>>(() => new Set())
   const [loading, setLoading] = useState(false)
   const [loadedOnce, setLoadedOnce] = useState(false)
   const [hasMoreCommits, setHasMoreCommits] = useState(false)
@@ -155,6 +159,7 @@ export function useLogData(root: string, branch: string, pathFilter: string, aut
           if (result.error.code !== 'GIT_NOT_REPOSITORY') setError(result.error.message)
           commitsLengthRef.current = 0
           setCommits([])
+          setUnpushedHashes(new Set())
           setHasMoreCommits(false)
         }
 
@@ -163,6 +168,8 @@ export function useLogData(root: string, branch: string, pathFilter: string, aut
 
       setError('')
       const received = result.value.commits
+
+      if (!append) setUnpushedHashes(new Set(result.value.unpushed))
 
       if (append) {
         const next = [...commits, ...received]
@@ -238,6 +245,7 @@ export function useLogData(root: string, branch: string, pathFilter: string, aut
     currentUser,
     allAuthors,
     commits,
+    unpushedHashes,
     loading,
     loadedOnce,
     hasMoreCommits,

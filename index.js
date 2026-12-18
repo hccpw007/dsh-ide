@@ -1993,8 +1993,19 @@ var READ_METHODS = {
     if (author !== "") args.push(`--author=^${escapeAuthor(author)} <`);
     if (path8 !== "") args.push("--", assertRef(path8, "Path"));
     else args.push("--");
-    const result = await execGit(repo, args, { allowFailure: true, timeoutMs: NETWORK_TIMEOUT });
-    return { commits: parseLog(result.stdout) };
+    const [result, unpushedResult] = await Promise.all([
+      execGit(repo, args, { allowFailure: true, timeoutMs: NETWORK_TIMEOUT }),
+      // 未推送提交：本地分支可达、但不被任何远端跟踪分支包含的提交；
+      // 取全部分支可让「所有分支」视图下其他本地分支的未推送提交也统一标色
+      execGit(repo, ["rev-list", "--branches", "--not", "--remotes"], { allowFailure: true })
+    ]);
+    let unpushed = [];
+    if (unpushedResult.code === 0) {
+      unpushed = unpushedResult.stdout.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+    } else if (unpushedResult.stderr.trim() !== "") {
+      console.error("[dsh-ide] \u8BFB\u53D6\u672A\u63A8\u9001\u63D0\u4EA4\u5931\u8D25:", unpushedResult.stderr.trim());
+    }
+    return { commits: parseLog(result.stdout), unpushed };
   },
   /** 单个提交的详情、逐文件统计与包含它的分支。 */
   async commitDetail(repo, body) {

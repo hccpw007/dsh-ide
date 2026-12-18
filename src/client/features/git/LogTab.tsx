@@ -145,6 +145,7 @@ export function LogTab({
     currentUser,
     allAuthors,
     commits,
+    unpushedHashes,
     loading,
     loadedOnce,
     hasMoreCommits,
@@ -683,6 +684,7 @@ export function LogTab({
             showDates={showDates}
             ascending={ascending}
             headHash={headHash}
+            unpushedHashes={unpushedHashes}
             knownRefs={refs}
             onLoadMore={loadMoreCommits}
             loaded={loadedOnce}

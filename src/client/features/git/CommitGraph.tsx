@@ -39,6 +39,9 @@ const HEAD_STEP = 2
 const GRAPH_SATURATION = 0.4
 const GRAPH_BRIGHTNESS = 0.65
 
+/** 未推送提交的节点与所在泳道连线颜色：用 IDEA 紫色与已推送历史区分开。 */
+const UNPUSHED_COLOR = 'var(--ide-ic-purple)'
+
 /**
  * 分支图最多占用的列数。
  *
@@ -181,6 +184,8 @@ export interface CommitGraphProps {
   solidRows: ReadonlySet<number>
   /** 本地 HEAD 所在的行号；这些节点画成靶心，标出当前检出位置。 */
   headRows: ReadonlySet<number>
+  /** 尚未推送到远端的提交所在行号；节点与所在泳道连线换成紫色。 */
+  unpushedRows: ReadonlySet<number>
 }
 
 /**
@@ -188,7 +193,7 @@ export interface CommitGraphProps {
  * @param props 见 CommitGraphProps
  * @returns 覆盖在提交行背后的 SVG
  */
-export function CommitGraph({ layout, solidRows, headRows }: CommitGraphProps): React.ReactElement {
+export function CommitGraph({ layout, solidRows, headRows, unpushedRows }: CommitGraphProps): React.ReactElement {
   const width = Math.min(layout.laneCount, GRAPH_MAX_LANES) * GRAPH_LANE_WIDTH
   const height = layout.rows.length * COMMIT_ROW_HEIGHT
 
@@ -211,7 +216,8 @@ export function CommitGraph({ layout, solidRows, headRows }: CommitGraphProps): 
       {layout.rows.map((row, index) => {
         const rowTop = index * COMMIT_ROW_HEIGHT
         const centerY = rowTop + COMMIT_ROW_HEIGHT / 2
-        const color = laneColor(row.tone)
+        const unpushed = unpushedRows.has(index)
+        const color = unpushed ? UNPUSHED_COLOR : laneColor(row.tone)
 
         return (
           <g key={index}>
@@ -222,7 +228,7 @@ export function CommitGraph({ layout, solidRows, headRows }: CommitGraphProps): 
                 y1={rowTop + line.fromRatio * COMMIT_ROW_HEIGHT}
                 x2={centerX(line.toLane)}
                 y2={rowTop + line.toRatio * COMMIT_ROW_HEIGHT}
-                stroke={laneColor(line.tone)}
+                stroke={unpushed && line.tone === row.tone ? UNPUSHED_COLOR : laneColor(line.tone)}
                 strokeWidth={LINE_WIDTH}
                 strokeLinecap="round"
               />

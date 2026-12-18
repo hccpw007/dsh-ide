@@ -411,12 +411,17 @@ export function readCommitFiles(cwd: string, hash: string): Promise<ApiResult<{ 
   return call<{ files: GitFileStatus[] }>('commitFiles', cwd, { hash })
 }
 
-/** 读取提交历史。 */
+/**
+ * 读取提交历史。
+ *
+ * `unpushed` 是本地分支可达、但尚未推送到任何远端跟踪分支的完整 hash，
+ * 分支图据此用紫色标出未推送提交。
+ */
 export function readLog(
   cwd: string,
   options: { branch?: string; skip?: number; limit?: number; path?: string; all?: boolean; author?: string } = {},
-): Promise<ApiResult<{ commits: GitCommit[] }>> {
-  return call<{ commits: GitCommit[] }>('log', cwd, {
+): Promise<ApiResult<{ commits: GitCommit[]; unpushed: string[] }>> {
+  return call<{ commits: GitCommit[]; unpushed: string[] }>('log', cwd, {
     branch: options.branch ?? '',
     skip: options.skip ?? 0,
     limit: options.limit ?? 200,

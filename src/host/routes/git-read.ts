@@ -16,6 +16,7 @@ import {
 } from '../services/git-service'
 
 import {
+  type FileStat,
   mergeFileStatus,
   parseCommit,
   parseContainsBranches,
@@ -32,6 +33,12 @@ import {
 
 /** 差异文本的读取上限；超过它只展示大小，不在面板里塞几百 MB 的文本。 */
 const MAX_DIFF_BYTES = 2 * 1024 * 1024
+
+/** 批量读取逐提交文件统计的上限：Shift 跨很多页选择时不让一次请求拉起同样多的 git 进程。 */
+const MAX_COMMIT_FILES_BATCH = 500
+
+/** 批量读取逐提交文件统计的并发数：兼顾总耗时与宿主同时拉起的 git 进程数。 */
+const COMMIT_FILES_CONCURRENCY = 6
 
 /** 冲突标签里显示的对端提交号长度，与 `git log --abbrev=8` 一致。 */
 const CONFLICT_LABEL_LENGTH = 8
@@ -312,6 +319,58 @@ export const READ_METHODS: Record<string, (repo: string, body: Record<string, un
       files: mergeFileStatus(parseNumstat(filesResult.stdout), parseNameStatus(statusesResult.stdout)),
       branches: named,
     }
+  },
+
+  /**
+   * 批量读取多个提交相对父提交的逐文件统计。
+   *
+   * Log 页签多选提交时右侧文件树要合并所有选中提交的变更文件；逐个调用
+   * commitDetail 还会多算分支包含关系与正文，代价不必要。固定并发执行，
+   * 避免 Shift 大范围选择时一次拉起过多 git 进程；超过单次上限直接拒绝，
+   * 不返回被截断的文件列表。
+   */
+  async commitsFiles(repo, body) {
+    const raw: unknown = body['hashes']
+
+    // 参数不是字符串数组时拒绝，避免把任意对象拼进命令行
+    if (!Array.isArray(raw) || raw.some((value) => typeof value !== 'string')) {
+      throw new GitError('GIT_FAILED', 'Commit list is invalid')
+    }
+
+    const hashes = [...new Set(raw.map((value) => assertRef(String(value), 'Commit')))]
+
+    // 选中数量超过单次上限时整批拒绝：静默截断会让右侧文件树少文件且无从察觉
+    if (hashes.length > MAX_COMMIT_FILES_BATCH) {
+      throw new GitError(
+        'GIT_FAILED',
+        `Too many commits selected: ${String(hashes.length)} (max ${String(MAX_COMMIT_FILES_BATCH)})`,
+      )
+    }
+
+    /** 各提交的逐文件统计；并行读取后按入参顺序组装，Map 保证结果不串位。 */
+    const byHash = new Map<string, FileStat[]>()
+    /** 下一个要读取的下标：并发任务共享推进，每个提交只读一次。 */
+    let next = 0
+
+    /** 并发任务：不断取下一个提交执行，直到列表耗尽。 */
+    const worker = async (): Promise<void> => {
+      while (next < hashes.length) {
+        const hash = hashes[next] ?? ''
+        next += 1
+
+        // 与 commitDetail 同口径：numstat 给增删行数，name-status 给状态字母
+        const [filesResult, statusesResult] = await Promise.all([
+          execGit(repo, ['show', '--numstat', '--format=', hash], { allowFailure: true }),
+          execGit(repo, ['show', '--name-status', '--format=', hash], { allowFailure: true }),
+        ])
+
+        byHash.set(hash, mergeFileStatus(parseNumstat(filesResult.stdout), parseNameStatus(statusesResult.stdout)))
+      }
+    }
+
+    await Promise.all(Array.from({ length: Math.min(COMMIT_FILES_CONCURRENCY, hashes.length) }, () => worker()))
+
+    return { commits: hashes.map((hash) => ({ hash, files: byHash.get(hash) ?? [] })) }
   },
 
   /**

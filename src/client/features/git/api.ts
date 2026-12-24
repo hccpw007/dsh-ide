@@ -437,6 +437,24 @@ export function readCommit(cwd: string, hash: string): Promise<ApiResult<GitComm
   return call<GitCommitDetail>('commitDetail', cwd, { hash })
 }
 
+/** 一个提交相对父提交的逐文件统计。 */
+export interface GitCommitFiles {
+  /** 提交完整 hash。 */
+  hash: string
+  /** 逐文件统计；status 是相对父提交的状态字母。 */
+  files: GitCommitDetail['files']
+}
+
+/**
+ * 批量读取多个提交相对父提交的逐文件统计；Log 页签多选提交合并右侧文件树时使用。
+ * @param cwd 工作区根
+ * @param hashes 提交完整 hash 列表
+ * @returns 与入参同序的逐提交文件统计
+ */
+export function readCommitsFiles(cwd: string, hashes: string[]): Promise<ApiResult<{ commits: GitCommitFiles[] }>> {
+  return call<{ commits: GitCommitFiles[] }>('commitsFiles', cwd, { hashes })
+}
+
 /** 两个比较结果里的一个文件。 */
 export interface GitCompareFile {
   /** 相对仓库根的路径。 */

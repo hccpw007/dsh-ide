@@ -4,6 +4,10 @@
  * 上半部分是所选提交的改动文件（按目录分组），默认占三分之二；下半部分是提交
  * 元信息，默认占三分之一。文件行单击只选中，双击才在编辑器区打开该提交的差异，
  * 避免误点就把面板变成第二个差异视图；工具栏按钮都作用于选中的那个文件。
+ *
+ * 多选提交时上半部分显示选中提交合并后的文件列表（按路径去重），双击打开的是
+ * 选区首尾区间（最旧提交的父→最新提交）的净差异；下半部分改为已选提交摘要，
+ * 回滚这类只作用于单一提交的动作在多选时禁用。
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
@@ -14,10 +18,11 @@ import type { Translate } from '../../../types/plugin'
 import { ConfirmDialog, type ConfirmRequest } from '../../common/ConfirmDialog'
 import type { IdeServices } from '../../shell/contract'
 
-import { restoreFrom, type GitCommitDetail } from './api'
+import { restoreFrom, type GitCommit, type GitCommitDetail } from './api'
 import { statusTone } from './commit-model'
 import { chevronDownIcon, chevronRightIcon, clockIcon, eyeIcon, pencilIcon, popupMarkIcon } from './icons-ui'
 import { diffIcon, undoArrowIcon } from './icons-vcs'
+import { selectionRange, type CommitFileChange } from './log-selection'
 import { ContextMenu, type MenuItem, type MenuState } from './menu'
 import { fileIcon } from '../project-tree/file-icons'
 import { collapseAllIcon, expandAllIcon, folderIcon } from '../project-tree/icons'
@@ -50,6 +55,9 @@ const MAX_DETAIL_HEIGHT = 520
 /** 容器高度还没测量出来时的详情区高度兜底值。 */
 const DEFAULT_DETAIL_HEIGHT = 200
 
+/** 没有文件时使用的稳定空数组，避免依赖它的目录树每次渲染都重算。 */
+const NO_FILES: CommitFileChange[] = []
+
 /** 布局标识：详情区高度全局共用，下次打开沿用上次拖出的位置。 */
 const DETAIL_HEIGHT_KEY = 'git.commitSidebar.detailHeight'
 
@@ -73,6 +81,10 @@ export interface CommitSidebarProps {
   services: IdeServices
   /** 当前提交详情；null 时显示占位。 */
   detail: GitCommitDetail | null
+  /** 选中的提交，按新→旧排列；空数组表示没有选中，多条表示多选。 */
+  selectedCommits: GitCommit[]
+  /** 多选合并后的文件列表；单选或多选尚在读取时为 null。 */
+  mergedFiles: CommitFileChange[] | null
   /** 工作区根：既用于取仓库目录名，也是回滚命令的执行目录。 */
   root: string
 }
@@ -82,7 +94,7 @@ export interface CommitSidebarProps {
  * @param files 提交内文件
  * @returns 根节点
  */
-function buildTree(files: { path: string; added: number; removed: number; status: string }[]): TreeNode {
+function buildTree(files: readonly CommitFileChange[]): TreeNode {
   const root: TreeNode = {
     name: '',
     path: '',
@@ -206,7 +218,14 @@ function formatFullDate(iso: string): string {
  * @param props 见 CommitSidebarProps
  * @returns 上半文件树、下半提交信息
  */
-export function CommitSidebar({ t, services, detail, root }: CommitSidebarProps): React.ReactElement {
+export function CommitSidebar({
+  t,
+  services,
+  detail,
+  selectedCommits,
+  mergedFiles,
+  root,
+}: CommitSidebarProps): React.ReactElement {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
   /** 当前选中的文件路径；单击文件行只选中，双击才打开差异。 */
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
@@ -256,43 +275,47 @@ export function CommitSidebar({ t, services, detail, root }: CommitSidebarProps)
     setDetailHeight(next)
   }, [setDetailHeight])
 
-  const tree = useMemo(() => buildTree(detail?.files ?? []), [detail])
+  /** 是否处于多选状态：多条提交合并显示文件树与摘要。 */
+  const multiple = selectedCommits.length > 1
+  /** 多选看合并后的文件，单选沿用详情里的逐文件统计。 */
+  const files = multiple ? (mergedFiles ?? NO_FILES) : (detail?.files ?? NO_FILES)
+  /** 文件列表是否已就绪：多选等批量读取完成，单选等详情到达。 */
+  const filesReady = multiple ? mergedFiles !== null : detail !== null
+  /** 当前选区身份：切换选区或换单选提交时清空文件选中，同一选区重新读取不丢选中。 */
+  const selectionKey = selectedCommits.map((commit) => commit.hash).join(',')
 
-  /** 当前提交 hash；只按它判断提交是否换了，详情刷新不算换提交。 */
-  const commitHash = detail?.commit.hash ?? ''
+  const tree = useMemo(() => buildTree(files), [files])
 
-  // 切换提交后旧选中不再属于当前文件列表，直接清空；同一提交的详情重读时保留选中
+  // 切换选区后旧选中不再属于当前文件列表，直接清空
   useEffect(() => {
     setSelectedPath(null)
-  }, [commitHash])
+  }, [selectionKey])
 
-  /** 当前选中文件；文件已不在本提交里时视为没有选中。 */
+  /** 当前选中文件；文件已不在当前文件列表里时视为没有选中。 */
   const selection = useMemo(
-    () =>
-      selectedPath !== null && detail !== null && detail.files.some((file) => file.path === selectedPath)
-        ? selectedPath
-        : null,
-    [detail, selectedPath],
+    () => (selectedPath !== null && files.some((file) => file.path === selectedPath) ? selectedPath : null),
+    [files, selectedPath],
   )
 
   /** 是否有可展开/折叠的文件行。 */
-  const hasFiles = detail !== null && detail.files.length > 0
+  const hasFiles = filesReady && files.length > 0
+
+  /** 选区首尾的净差异：最旧选中提交的父（根提交取空树）→ 最新选中提交。 */
+  const diffRange = useMemo(() => selectionRange(selectedCommits), [selectedCommits])
 
   const repoName = root.split('/').filter((part) => part !== '').pop() ?? root
 
   /**
-   * 打开文件在该提交中的差异。
+   * 打开文件在当前选区首尾区间里的差异。
    * @param path 文件路径
    */
   const openFileDiff = useCallback(
     (path: string): void => {
-      if (detail === null) return
+      if (diffRange === null) return
 
-      // 根提交没有父提交，用自身与自己比较，差异为空而不是报错
-      const from = detail.commit.parents[0] ?? detail.commit.hash
-      services.openDiff({ kind: 'commits', from, to: detail.commit.hash, path })
+      services.openDiff({ kind: 'commits', from: diffRange.from, to: diffRange.to, path })
     },
-    [detail, services],
+    [diffRange, services],
   )
 
   /**
@@ -450,13 +473,17 @@ export function CommitSidebar({ t, services, detail, root }: CommitSidebarProps)
           {pencilIcon(16)}
         </SideButton>
 
-        {/* 显示差异：在编辑器区打开选中文件在该提交中的差异 */}
+        {/* 显示差异：在编辑器区打开选中文件在当前选区（单选提交或首尾区间）中的差异 */}
         <SideButton title={t('showDiff')} disabled={selection === null} onClick={showDiff}>
           {diffIcon(16)}
         </SideButton>
 
-        {/* 回滚选中文件：恢复到该提交之前的状态 */}
-        <SideButton title={t('revertSelectedChanges')} disabled={selection === null} onClick={requestRevert}>
+        {/* 回滚选中文件（仅单选提交可用）：恢复到该提交之前的状态 */}
+        <SideButton
+          title={t('revertSelectedChanges')}
+          disabled={multiple || selection === null}
+          onClick={requestRevert}
+        >
           {undoArrowIcon(16)}
         </SideButton>
 
@@ -468,7 +495,7 @@ export function CommitSidebar({ t, services, detail, root }: CommitSidebarProps)
         {/* 差异设置：小三角与主按钮都打开同一个菜单，Show Change Statistics 默认勾选 */}
         <SideButton
           title={t('diffSettings')}
-          disabled={detail === null}
+          disabled={!filesReady}
           onClick={openSettingsMenu}
           popupTitle={t('diffSettings')}
           onPopup={openSettingsMenu}
@@ -491,18 +518,20 @@ export function CommitSidebar({ t, services, detail, root }: CommitSidebarProps)
 
       {/* 文件树 */}
       <div className="min-h-0 flex-1 overflow-auto py-1">
-        {detail !== null && detail.files.length === 0 && (
-          <div className="px-3 py-2 text-xs text-secondary">{t('noFiles')}</div>
+        {filesReady && files.length === 0 && (
+          <div className="px-3 py-2 text-xs text-secondary">
+            {multiple ? t('noFilesInSelection') : t('noFiles')}
+          </div>
         )}
 
-        {detail !== null && detail.files.length > 0 && (
+        {hasFiles && (
           <>
             {/* 根目录行：显示仓库名与改动文件数 */}
             <div className="flex h-5 items-center gap-1.5 pl-2 pr-2 text-xs">
               <span className="flex w-4 justify-center text-secondary">{folderIcon(true)}</span>
               <span className="truncate text-primary">{repoName}</span>
               <span className="text-[10px] text-secondary">
-                {detail.files.length} {t('files')}
+                {files.length} {t('files')}
               </span>
             </div>
 
@@ -528,7 +557,7 @@ export function CommitSidebar({ t, services, detail, root }: CommitSidebarProps)
                 onFileMenu={openFileMenu}
               />
             ) : (
-              detail.files.map((file) => (
+              files.map((file) => (
                 <button
                   key={file.path}
                   type="button"
@@ -561,7 +590,21 @@ export function CommitSidebar({ t, services, detail, root }: CommitSidebarProps)
         className="ide-selectable min-h-0 shrink overflow-auto px-3 py-2 text-[11px] leading-[17px]"
         style={{ height: resolvedDetailHeight }}
       >
-        {detail === null ? (
+        {multiple ? (
+          <>
+            {/* 多选提交数量提示：文案来自 commitsSelected 语言 key，说明已选提交总数 */}
+            <div className="mb-1 text-secondary">
+              {t('commitsSelected').replace('{count}', String(selectedCommits.length))}
+            </div>
+            {/* 已选提交摘要：逐条列出短 hash 与标题，新→旧排列 */}
+            {selectedCommits.map((commit) => (
+              <div key={commit.hash} className="flex gap-1.5">
+                <span className="shrink-0 font-mono text-info">{commit.shortHash}</span>
+                <span className="min-w-0 truncate text-primary">{commit.subject}</span>
+              </div>
+            ))}
+          </>
+        ) : detail === null ? (
           <div className="text-secondary">{t('selectCommit')}</div>
         ) : (
           <>

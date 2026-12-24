@@ -1810,6 +1810,8 @@ function parseContainsBranches(text) {
 
 // src/host/routes/git-read.ts
 var MAX_DIFF_BYTES = 2 * 1024 * 1024;
+var MAX_COMMIT_FILES_BATCH = 500;
+var COMMIT_FILES_CONCURRENCY = 6;
 var CONFLICT_LABEL_LENGTH = 8;
 var READ_METHODS = {
   /** 工作区状态与当前分支。 */
@@ -2034,6 +2036,42 @@ var READ_METHODS = {
       files: mergeFileStatus(parseNumstat(filesResult.stdout), parseNameStatus(statusesResult.stdout)),
       branches: named
     };
+  },
+  /**
+   * 批量读取多个提交相对父提交的逐文件统计。
+   *
+   * Log 页签多选提交时右侧文件树要合并所有选中提交的变更文件；逐个调用
+   * commitDetail 还会多算分支包含关系与正文，代价不必要。固定并发执行，
+   * 避免 Shift 大范围选择时一次拉起过多 git 进程；超过单次上限直接拒绝，
+   * 不返回被截断的文件列表。
+   */
+  async commitsFiles(repo, body) {
+    const raw = body["hashes"];
+    if (!Array.isArray(raw) || raw.some((value) => typeof value !== "string")) {
+      throw new GitError("GIT_FAILED", "Commit list is invalid");
+    }
+    const hashes = [...new Set(raw.map((value) => assertRef(String(value), "Commit")))];
+    if (hashes.length > MAX_COMMIT_FILES_BATCH) {
+      throw new GitError(
+        "GIT_FAILED",
+        `Too many commits selected: ${String(hashes.length)} (max ${String(MAX_COMMIT_FILES_BATCH)})`
+      );
+    }
+    const byHash = /* @__PURE__ */ new Map();
+    let next = 0;
+    const worker = async () => {
+      while (next < hashes.length) {
+        const hash = hashes[next] ?? "";
+        next += 1;
+        const [filesResult, statusesResult] = await Promise.all([
+          execGit(repo, ["show", "--numstat", "--format=", hash], { allowFailure: true }),
+          execGit(repo, ["show", "--name-status", "--format=", hash], { allowFailure: true })
+        ]);
+        byHash.set(hash, mergeFileStatus(parseNumstat(filesResult.stdout), parseNameStatus(statusesResult.stdout)));
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(COMMIT_FILES_CONCURRENCY, hashes.length) }, () => worker()));
+    return { commits: hashes.map((hash) => ({ hash, files: byHash.get(hash) ?? [] })) };
   },
   /**
    * 单个提交相对父提交的变更文件。

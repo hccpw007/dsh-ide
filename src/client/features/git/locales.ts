@@ -226,6 +226,10 @@ const ENGLISH: Record<string, string> = {
   noCommits: 'No commits found',
   // 提交详情区没有选中提交
   selectCommit: 'Select a commit to view its details',
+  // 多选提交时提示已选提交数量；{count} 由代码替换
+  commitsSelected: '{count} commits selected',
+  // 多选提交合并后的文件列表为空
+  noFilesInSelection: 'No changed files in the selected commits',
   // 提交详情：所在分支数量，{count} 由代码替换
   inBranches: 'In {count} branches:',
   // 提交详情日期连接词

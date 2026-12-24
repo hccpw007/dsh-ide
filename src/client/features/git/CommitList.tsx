@@ -5,6 +5,9 @@
  * SVG（见 CommitGraph），行内只留占位宽度。作者列按内容宽度自适应、日期与 hash 列
  * 固定且收紧，三列挨在一起，标题独占剩余空间，长标题被截断而不是把作者/hash 挤掉；
  * 引用标签按 IDEA 的样式渲染（见 RefBadges）。
+ *
+ * 支持多选：上层维护选区，选区内的行与分支图节点一起高亮，Shift+点击由上层
+ * 按当前显示顺序扩展为连续范围。
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 
@@ -23,10 +26,12 @@ export interface CommitListProps {
   t: Translate
   /** 已加载的提交，顺序即展示顺序。 */
   commits: GitCommit[]
-  /** 当前选中的提交 hash。 */
-  selectedHash: string
-  /** 选中提交。 */
-  onSelect(commit: GitCommit): void
+  /** 选中的提交 hash 集合。 */
+  selectedHashes: ReadonlySet<string>
+  /** 选区锚点 hash：滚动定位与 Shift 范围的起点。 */
+  anchorHash: string
+  /** 点击提交；event.shiftKey 由上层据此扩展为连续选区。 */
+  onSelect(commit: GitCommit, event: React.MouseEvent): void
   /** 右键提交。 */
   onContextMenu(event: React.MouseEvent, commit: GitCommit): void
   /** 是否显示日期列。 */
@@ -122,7 +127,8 @@ export function formatCommitDate(iso: string): string {
 export function CommitList({
   t,
   commits,
-  selectedHash,
+  selectedHashes,
+  anchorHash,
   onSelect,
   onContextMenu,
   showDates,
@@ -149,7 +155,7 @@ export function CommitList({
 
     if (rowRect.top < containerRect.top) container.scrollTop -= containerRect.top - rowRect.top
     else if (rowRect.bottom > containerRect.bottom) container.scrollTop += rowRect.bottom - containerRect.bottom
-  }, [selectedHash])
+  }, [anchorHash])
 
   /**
    * 滚到接近底部时继续加载更旧的提交。
@@ -167,12 +173,16 @@ export function CommitList({
     return ascending ? flipGraphLayout(base) : base
   }, [ascending, commits])
 
-  /** 画成实心节点的行：选中提交，与列表高亮行同源。 */
+  /** 画成实心节点的行：所有选中的提交，与列表高亮行同源。 */
   const solidRows = useMemo(() => {
-    const index = commits.findIndex((commit) => commit.hash === selectedHash)
+    const rows = new Set<number>()
 
-    return new Set(index === -1 ? [] : [index])
-  }, [commits, selectedHash])
+    commits.forEach((commit, index) => {
+      if (selectedHashes.has(commit.hash)) rows.add(index)
+    })
+
+    return rows
+  }, [commits, selectedHashes])
 
   /** 本地 HEAD 所在的行：图上要单独圈出来，否则看不出当前检出的是哪一条历史。 */
   const headRows = useMemo(() => {
@@ -265,16 +275,16 @@ export function CommitList({
         {commits.map((commit) => (
           <button
             key={commit.hash}
-            ref={selectedHash === commit.hash ? selectedRowRef : undefined}
+            ref={anchorHash === commit.hash ? selectedRowRef : undefined}
             type="button"
-            onClick={() => onSelect(commit)}
-            onDoubleClick={() => onSelect(commit)}
+            onClick={(event) => onSelect(commit, event)}
+            onDoubleClick={(event) => onSelect(commit, event)}
             onContextMenu={(event) => onContextMenu(event, commit)}
             style={{ height: COMMIT_ROW_HEIGHT }}
             className={cn(
               'flex w-full items-center gap-1.5 pr-2 text-left text-xs transition-colors',
               // 引用图标内部填充取行背景色，多枚图标叠放时才遮得住下层图标的线条
-              selectedHash === commit.hash
+              selectedHashes.has(commit.hash)
                 ? cn('bg-info/25 text-primary', REF_FILL_SELECTED)
                 : cn('text-primary', REF_FILL_IDLE, REF_FILL_HOVER, 'hover:bg-surface2/60'),
             )}

@@ -4,6 +4,9 @@
  * 布局与 IDEA 一致：最左是竖向工具栏，其右是分支树，中间提交列表，右侧文件树与
  * 提交详情；过滤栏横跨列表与右侧区域。取数、动作与浮层分别放在 use-log-data、
  * use-log-actions 与 LogOverlays 里，本文件只负责状态与布局。
+ *
+ * 提交列表支持 Shift+点击连续多选：多选时右侧文件树显示所有选中提交合并后的
+ * 变更文件，底部显示已选提交摘要；单选沿用单个提交的详情。
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -13,13 +16,27 @@ import type { Translate } from '../../../types/plugin'
 import { ConfirmDialog } from '../../common/ConfirmDialog'
 import type { IdeServices } from '../../shell/contract'
 
-import { amendCommitMessage, readCommit, resetBranch, type GitCommit, type GitCommitDetail } from './api'
+import {
+  amendCommitMessage,
+  readCommit,
+  readCommitsFiles,
+  resetBranch,
+  type GitCommit,
+  type GitCommitDetail,
+} from './api'
 import { BranchTree } from './BranchTree'
 import { CommitList } from './CommitList'
 import { CommitSidebar } from './CommitSidebar'
 import { readFavorites } from './favorites'
 import { compileTextMatcher, matchesDate, startOfToday } from './log-filter'
 import { branchFilterMenuItems, filterMenuItems, type FilterKind } from './log-menus'
+import {
+  extendSelection,
+  mergeSelectedFiles,
+  orderNewestFirst,
+  type CommitFileChange,
+  type CommitSelection,
+} from './log-selection'
 import { LogFilterBar, type DateFilter } from './LogFilterBar'
 import { LogOverlays } from './LogOverlays'
 import type { CompareState, PromptState } from './log-state'
@@ -50,6 +67,9 @@ const SIDEBAR_WIDTH_KEY = 'git.log.sidebarWidth'
 
 /** 从历史页签定位提交时，首页之后最多再往后翻的页数。 */
 const REVEAL_MAX_PAGES = 10
+
+/** 没有选中提交时使用的稳定空数组，避免依赖它的 memo 每轮都重算。 */
+const EMPTY_COMMITS: GitCommit[] = []
 
 /** Log 页签 props。 */
 export interface LogTabProps {
@@ -88,8 +108,17 @@ export function LogTab({
    */
   const [treeSelected, setTreeSelected] = useState<string | null>('')
   const [pathFilter, setPathFilter] = useState('')
-  const [selected, setSelected] = useState<GitCommit | null>(null)
+  /** 提交选区；null 表示未选中。普通点击为单条，Shift+点击扩展为连续范围。 */
+  const [commitSelection, setCommitSelection] = useState<CommitSelection | null>(null)
   const [detail, setDetail] = useState<GitCommitDetail | null>(null)
+  /**
+   * 多选提交的逐文件统计；key 为选中提交 hash 串，用来丢弃切换选区后才返回的旧响应。
+   * 单选直接用 detail.files，不发批量请求。
+   */
+  const [selectionFiles, setSelectionFiles] = useState<{
+    key: string
+    groups: ReadonlyMap<string, CommitFileChange[]>
+  } | null>(null)
 
   const [branchSearch, setBranchSearch] = useState('')
   const [textSearch, setTextSearch] = useState('')
@@ -232,6 +261,42 @@ export function LogTab({
     return ascending ? [...filtered].reverse() : filtered
   }, [appliedSearch, ascending, caseSensitive, commits, dateFilter, useRegex])
 
+  /** 选区中的提交；未选中时为空数组。 */
+  const selectedCommits = useMemo(() => commitSelection?.commits ?? EMPTY_COMMITS, [commitSelection])
+
+  /** 单选提交；多选与未选中时为 null，只有单选才读取提交详情。 */
+  const soleSelected = selectedCommits.length === 1 ? (selectedCommits[0] ?? null) : null
+
+  /** 多选提交的请求键；单选与未选中时为空串。排序切换不改变选区，因此不会重复拉取。 */
+  const multiKey = useMemo(
+    () => (selectedCommits.length > 1 ? selectedCommits.map((commit) => commit.hash).join(',') : ''),
+    [selectedCommits],
+  )
+
+  /** 把某个提交设为唯一选中项；右键菜单与子/父提交导航都沿用这个动作。 */
+  const selectSingleCommit = useCallback((commit: GitCommit): void => {
+    setCommitSelection({ anchor: commit.hash, commits: [commit] })
+  }, [])
+
+  /**
+   * 点击提交行：普通点击单选；按住 Shift 从锚点扩展到当前行（按当前显示顺序）。
+   * @param commit 点击的提交
+   * @param event 点击事件，用来判断 Shift 是否按下
+   */
+  const selectCommitFromList = useCallback(
+    (commit: GitCommit, event: React.MouseEvent): void => {
+      // Shift 在同一列表的两次点击之间圈出连续范围；没有锚点时退回单选
+      if (event.shiftKey) {
+        setCommitSelection((previous) => extendSelection(visibleCommits, previous, commit.hash))
+
+        return
+      }
+
+      selectSingleCommit(commit)
+    },
+    [selectSingleCommit, visibleCommits],
+  )
+
   /** 分支与提交动作。 */
   const actions = useLogActions({
     root,
@@ -245,7 +310,7 @@ export function LogTab({
     visibleCommits,
     headHash,
     detail,
-    selectCommit: setSelected,
+    selectCommit: selectSingleCommit,
     revealAtCommit,
     setPrompt,
     setPromptValue,
@@ -257,6 +322,72 @@ export function LogTab({
     setError,
     refresh,
   })
+
+  // 多选提交时批量读取每个提交的逐文件统计，供右侧合并文件树使用
+  useEffect(() => {
+    if (multiKey === '') {
+      setSelectionFiles(null)
+
+      return
+    }
+
+    let alive = true
+    const hashes = multiKey.split(',')
+
+    // 先清掉上一次选区留下的文件，避免右侧短暂展示旧选区的合并结果
+    setSelectionFiles(null)
+
+    void readCommitsFiles(root, hashes)
+      .then((result) => {
+        if (!alive) return
+
+        // 读取失败也结束加载态：错误走页签顶部提示，文件树显示无变更而不是一直空等
+        if (!result.ok) {
+          setError(result.error.message)
+          setSelectionFiles({ key: multiKey, groups: new Map() })
+
+          return
+        }
+
+        setSelectionFiles({
+          key: multiKey,
+          groups: new Map(result.value.commits.map((entry) => [entry.hash, entry.files])),
+        })
+      })
+      .catch((requestError: unknown) => {
+        console.error('[dsh-ide] Failed to load selected commit files:', requestError)
+        if (!alive) return
+
+        setError(String(requestError))
+        setSelectionFiles({ key: multiKey, groups: new Map() })
+      })
+
+    return () => {
+      alive = false
+    }
+  }, [multiKey, root, setError])
+
+  /** 选区按提交历史的新→旧排列：合并文件取状态与首尾区间方向都依赖它，不随升序展示反转。 */
+  const orderedSelection = useMemo(
+    () => orderNewestFirst(selectedCommits, commits),
+    [commits, selectedCommits],
+  )
+
+  /** 多选时所有选中提交合并后的文件；尚未读完、读取失败或单选时为 null。 */
+  const mergedFiles = useMemo(() => {
+    if (multiKey === '' || selectionFiles === null || selectionFiles.key !== multiKey) return null
+
+    return mergeSelectedFiles(
+      selectionFiles.groups,
+      orderedSelection.map((commit) => commit.hash),
+    )
+  }, [multiKey, orderedSelection, selectionFiles])
+
+  /** 提交列表与分支图高亮的提交 hash 集合。 */
+  const selectedHashes = useMemo(
+    () => new Set(selectedCommits.map((commit) => commit.hash)),
+    [selectedCommits],
+  )
 
   /** 定位提交时已追加的页数；找得到或放弃后清零。 */
   const revealPagesRef = useRef(0)
@@ -277,7 +408,7 @@ export function LogTab({
       setTextSearch('')
       setUserFilter('')
       setDateFilter('all')
-      setSelected(found)
+      setCommitSelection({ anchor: found.hash, commits: [found] })
       revealPagesRef.current = 0
       revealAllBranchesRef.current = false
       onRevealed?.()
@@ -314,9 +445,9 @@ export function LogTab({
     })
   }, [commits, hasMoreCommits, loadCommits, loadedOnce, loading, onRevealed, revealCommit])
 
-  // 选中提交后读取详情；异步返回时若已切换提交就丢弃结果
+  // 选中提交后读取详情；多选时底部只显示提交摘要，不读详情。异步返回时若已切换提交就丢弃结果
   useEffect(() => {
-    if (selected === null) {
+    if (soleSelected === null) {
       setDetail(null)
 
       return
@@ -327,7 +458,7 @@ export function LogTab({
     // 先清空旧详情，避免切换提交时右侧短暂显示上一个提交的内容
     setDetail(null)
 
-    void readCommit(root, selected.hash)
+    void readCommit(root, soleSelected.hash)
       .then((result) => {
         if (!alive) return
 
@@ -347,7 +478,7 @@ export function LogTab({
     return () => {
       alive = false
     }
-  }, [root, selected, setError])
+  }, [root, soleSelected, setError])
 
   // 换了仓库就换一份收藏：收藏按仓库根分开存储，直接读当前仓库的那份
   useEffect(() => {
@@ -356,7 +487,7 @@ export function LogTab({
 
   // 切换分支/路径后旧详情不再对应当前列表，直接清空
   useEffect(() => {
-    setSelected(null)
+    setCommitSelection(null)
     setDetail(null)
   }, [branch, pathFilter])
 
@@ -375,7 +506,7 @@ export function LogTab({
       return
     }
 
-    setSelected(found)
+    setCommitSelection({ anchor: found.hash, commits: [found] })
     setPendingReveal('')
   }, [commits, hasMoreCommits, loadedOnce, loading, pendingReveal])
 
@@ -678,8 +809,9 @@ export function LogTab({
           <CommitList
             t={t}
             commits={visibleCommits}
-            selectedHash={selected?.hash ?? ''}
-            onSelect={setSelected}
+            selectedHashes={selectedHashes}
+            anchorHash={commitSelection?.anchor ?? ''}
+            onSelect={selectCommitFromList}
             onContextMenu={actions.openCommitMenu}
             showDates={showDates}
             ascending={ascending}
@@ -695,7 +827,14 @@ export function LogTab({
         <SplitHandle orientation="vertical" anchor="back" current={() => sidebarWidth} onResize={setSidebarWidth} />
 
         <div className="flex shrink-0 flex-col border-l border-line1" style={{ width: sidebarWidth }}>
-          <CommitSidebar t={t} services={services} detail={detail} root={root} />
+          <CommitSidebar
+            t={t}
+            services={services}
+            detail={detail}
+            selectedCommits={orderedSelection}
+            mergedFiles={mergedFiles}
+            root={root}
+          />
         </div>
       </div>
 
